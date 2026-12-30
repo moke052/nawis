@@ -85,17 +85,22 @@ function bins(k) {
   p.h.forEach(([h, mm, fl]) => { if (inPeriod(h * 3600, p.off)) for (let b = 0; b < NBIN; b++) { const f = snowShare(b * BIN, fl); if (f) out[b] += mm * f * (fl < b * BIN - 800 ? 1 : 0.75); } });
   return (binCache[ck] = out);
 }
-const LUT = (() => {
-  const st = [[0, [170, 215, 255, 0]], [0.6, [170, 215, 255, 0]], [1, [170, 215, 255, 95]], [3, [121, 184, 255, 150]], [10, [62, 124, 255, 185]], [20, [122, 77, 255, 195]], [35, [200, 69, 230, 205]], [60, [255, 79, 163, 215]], [80, [255, 79, 163, 225]]], l = new Uint8ClampedArray(321 * 4);
+// One blue scale: deeper snow is brighter on the dark map and darker on the light one. Keep .legend in style.css in step.
+const lut = (st) => {
+  const l = new Uint8ClampedArray(321 * 4);
   for (let i = 0; i < 321; i++) { const v = i / 4; let s = 0; while (s < st.length - 2 && v > st[s + 1][0]) s++; const [a, A] = st[s], [b, B] = st[s + 1], f = Math.min(1, (v - a) / (b - a)); for (let c = 0; c < 4; c++) l[i * 4 + c] = A[c] + (B[c] - A[c]) * f; }
   return l;
-})();
+};
+const RAMP = {
+  dark: lut([[0, [70, 104, 148, 0]], [0.6, [70, 104, 148, 0]], [1, [70, 104, 148, 110]], [3, [58, 108, 176, 150]], [10, [46, 122, 220, 185]], [20, [66, 168, 246, 200]], [35, [156, 220, 252, 220]], [60, [255, 255, 255, 235]], [80, [255, 255, 255, 240]]]),
+  light: lut([[0, [165, 203, 240, 0]], [0.6, [165, 203, 240, 0]], [1, [165, 203, 240, 120]], [3, [130, 181, 236, 160]], [10, [74, 138, 222, 190]], [20, [34, 95, 188, 205]], [35, [21, 57, 134, 220]], [60, [13, 25, 72, 230]], [80, [13, 25, 72, 235]]]) };
 const snowTile = soft(async (z, x, y, ac) => {
   const S = grid.step, n = 2 ** z, latOf = (yy) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yy / n))) * 57.29578, w = x / n * 360 - 180, dl = 360 / n;
   let any = false; for (let i = Math.floor(latOf(y + 1) / S); i <= Math.ceil(latOf(y) / S) && !any; i++) for (let j = Math.floor(w / S); j <= Math.ceil((w + dl) / S); j++) if (grid.pts[`${i}:${j}`]) { any = true; break; }
   if (!any) return emptyTile();
   const N = C().res, E = await elevGrid(z, x, y, N);
   return cpu(() => paint(N, (o) => {
+    const LUT = dark ? RAMP.dark : RAMP.light;
     for (let r = 0; r < N; r++) {
       const fi = latOf(y + (r + 0.5) / N) / S, i = Math.floor(fi), fy = fi - i; let lj = null, q;
       for (let c = 0; c < N; c++) {
@@ -192,9 +197,9 @@ function room() {
 }
 /** Dark or light map, following the rest of the app. */
 export function setTheme(v) {
-  dark = v; if (!M || !ready) return; const p = (l, k, x) => M.setPaintProperty(l, k, x);
+  const turned = dark !== v; dark = v; if (!M || !ready) return; if (turned) refreshSnow(); const p = (l, k, x) => M.setPaintProperty(l, k, x);
   p("bg", "background-color", v ? "#2B333D" : "#E6EBF0");
-  p("topo", "raster-brightness-max", v ? 0.5 : 1); p("topo", "raster-saturation", v ? -0.72 : -0.35); p("topo", "raster-contrast", v ? 0.1 : 0);
+  p("topo", "raster-brightness-max", v ? 0.56 : 1); p("topo", "raster-saturation", v ? -0.92 : -0.45); p("topo", "raster-opacity", v ? 0.72 : 1); p("topo", "raster-contrast", v ? 0.1 : 0);
   p("shade", "hillshade-shadow-color", v ? "#0C1118" : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
   p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111");
 }
