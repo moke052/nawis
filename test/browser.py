@@ -1,0 +1,76 @@
+import io, json, math, re, subprocess, sys, threading, http.server, functools, os, time
+import numpy as np
+from PIL import Image
+from playwright.sync_api import sync_playwright
+HERE=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT="/tmp/www"; os.makedirs(ROOT,exist_ok=True); subprocess.run(["rm","-f",ROOT+"/nawis"]); os.symlink(HERE+"/site",ROOT+"/nawis")
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(s,*a): pass
+srv=http.server.ThreadingHTTPServer(("127.0.0.1",8123),functools.partial(Q,directory=ROOT)); threading.Thread(target=srv.serve_forever,daemon=True).start()
+off=[False]
+hits={"terrain":0,"meteo":0,"sat":0}
+def terrain(route):
+    if off[0]: return route.abort()
+   
+    z,x,y=map(int,re.search(r"/(\d+)/(\d+)/(\d+)\.png",route.request.url).groups()); hits["terrain"]+=1; n=2**z
+    c=(np.arange(256)+.5)/256; X=(x+c)/n; Y=(y+c)/n; lon=X*360-180; lat=np.degrees(np.arctan(np.sinh(np.pi*(1-2*Y))))
+    LO,LA=np.meshgrid(lon,lat); e=1300+500*np.sin(LO*60)*np.cos(LA*80)+300*np.sin(LO*190+LA*120)+120*np.sin(LA*500)
+    v=e+32768; a=np.dstack([v//256,v%256,(v%1)*256]).astype("uint8"); b=io.BytesIO(); Image.fromarray(a).save(b,"PNG"); route.fulfill(body=b.getvalue(),content_type="image/png",headers={"Access-Control-Allow-Origin":"*"})
+def meteo(route):
+    if off[0]: return route.abort()
+   
+    hits["meteo"]+=1; out=subprocess.run(["node","-e","import('"+HERE+"/test/mock.mjs').then(m=>process.stdout.write(JSON.stringify(m.meteo(process.argv[1]))))",route.request.url],capture_output=True,text=True).stdout
+    route.fulfill(body=out,content_type="application/json",headers={"Access-Control-Allow-Origin":"*"})
+def tile(route):
+    if off[0]: return route.abort()
+    hits["sat"]+=1; b=io.BytesIO(); Image.new("RGB",(256,256),(96,112,92)).save(b,"PNG"); route.fulfill(body=b.getvalue(),content_type="image/png",headers={"Access-Control-Allow-Origin":"*"})
+def geo(route): route.fulfill(json={"results":[{"name":"Livigno <x>","admin1":"Lombardy","country":"Italy","latitude":46.538,"longitude":10.135,"elevation":1816}]},headers={"Access-Control-Allow-Origin":"*"})
+bad=0
+def ok(name,c,extra=""):
+    global bad; bad+=not c; print("PASS" if c else "FAIL",name,extra)
+U="http://127.0.0.1:8123/nawis/"
+with sync_playwright() as pw:
+    b=pw.chromium.launch(args=["--use-gl=swiftshader","--enable-webgl","--ignore-gpu-blocklist"])
+    cx=b.new_context(viewport={"width":393,"height":852},device_scale_factor=2,locale="pl-PL",timezone_id="Europe/Warsaw",has_touch=True,is_mobile=True,permissions=["clipboard-read","clipboard-write"])
+    cx.route("**/elevation-tiles-prod/**",terrain); cx.route("**/api.open-meteo.com/**",meteo); cx.route("**/geocoding-api**",geo); cx.route(re.compile("opentopomap"),tile)
+    pg=cx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e))); pg.on("console",lambda m:errs.append(m.text) if m.type=="error" else None)
+    shot=lambda n:pg.screenshot(path=f"/tmp/s_{n}.png")
+    pg.goto(U); pg.wait_for_selector(".card .gl"); pg.wait_for_timeout(1200)
+    ok("list in Polish",pg.locator("text=Ośrodki").count()>0); ok("shared file used, no direct weather downloads",hits["meteo"]==0); shot("list")
+    ok("no sideways scrolling",pg.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+    pg.click("[data-set='kind:touring']"); pg.click("[data-d='t-gasienicowa'].card"); pg.wait_for_selector("text=Zagrożenie lawinowe"); shot("detail")
+    ok("station warning escaped",pg.locator("text=Zawieje <b>i</b>").count()==1)
+    ok("detail no sideways scrolling",pg.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+    pg.click("[data-pack]"); pg.wait_for_selector("text=✓ Zapisane",timeout=60000); print("   ",pg.locator("#pack p").inner_text()); 
+    pg.evaluate("Object.defineProperty(navigator,'share',{value:undefined,configurable:true})")
+    pg.click("[data-rep]"); pg.click("[data-s=powder]"); pg.fill("#rn","Super <img src=x onerror=alert(1)>"); pg.fill("#rw","Kuba"); pg.click("#rs"); pg.wait_for_timeout(500)
+    link=pg.evaluate("navigator.clipboard.readText()"); print("   ",link[:90]); ok("report escaped",pg.locator("text=Super <img").count()==1)
+    pg.click("[data-map]"); pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); pg.wait_for_timeout(2500); shot("map")
+    pg.click("[data-l=slope]"); pg.click("[data-a=base]"); pg.wait_for_timeout(3500); shot("map_slope")
+    # drag the sheet
+    g=pg.locator(".grab").bounding_box(); pg.mouse.move(196,g["y"]+10); pg.mouse.down(); pg.mouse.move(196,g["y"]-200,steps=5); pg.mouse.move(196,120,steps=5); pg.mouse.up(); pg.wait_for_timeout(400); ok("sheet drags up",pg.locator("#sheet").bounding_box()["height"]>600); shot("sheet")
+    pg.click("#tabs [data-t=outlook]"); shot("outlook"); pg.click("#tabs [data-t=more]"); shot("more")
+    pg.click("[data-a=add]"); pg.fill("#q","Livigno"); pg.click("#fs .main"); pg.click("#res [data-i]"); pg.click("[data-k=resort]"); pg.click("#fe .main"); pg.wait_for_selector("text=Livigno <x>"); pg.wait_for_timeout(2500); ok("own place gets a forecast",pg.locator(".card:has-text('Livigno') .gl").count()==1,f"weather calls {hits['meteo']}")
+    pg.wait_for_function("navigator.serviceWorker.controller!==null")
+    # ---------- no signal ----------
+    off[0]=True; cx.set_offline(True); t0=dict(hits); pg.reload(); pg.wait_for_selector(".card .gl"); pg.wait_for_timeout(800)
+    ok("opens with no signal",True); ok("shows offline mark",pg.locator("text=📵").count()>0); ok("own place still there",pg.locator(".card:has-text('Livigno') .gl").count()==1)
+    pg.click("[data-a=sun]"); shot("sun_offline")
+    pg.click("[data-set='kind:touring']"); pg.click("[data-d='t-gasienicowa'].card"); ok("friend report kept",pg.locator("text=Kuba").count()==1); shot("sun_detail"); pg.click("[data-map]")
+    pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); pg.click("[data-l=slope]") if False else None; pg.wait_for_timeout(3000); shot("map_offline")
+    px=pg.evaluate("""()=>new Promise(r=>{__map.once('render',()=>{const c=__map.getCanvas(),d=document.createElement('canvas');d.width=60;d.height=60;const x=d.getContext('2d');x.drawImage(c,0,0,60,60);const a=x.getImageData(0,10,60,25).data,s=new Set();for(let i=0;i<a.length;i+=4)s.add((a[i]>>4)+','+(a[i+1]>>4)+','+(a[i+2]>>4));r(s.size)});__map.triggerRepaint()})""")
+    ok("offline map has terrain and snow, not blank",px>12,f"{px} colours"); ok("pistes/trails drawn offline",pg.evaluate("__map.querySourceFeatures('osm').length")>0); ok("peak names offline",pg.locator(".peak").count()>=2); ok("no downloads while offline",hits==t0)
+    # ---------- avalanche levels: only licensed regions ----------
+    off[0]=False; cx.set_offline(False)
+    d=json.load(open(HERE+"/site/data/latest.json")); regs={r for v in d["eaws"].values() for r in v}; ok("shared file holds only Tyrol levels",regs and all(r.startswith("AT-07") for r in regs),str(regs))
+    pg.click("#tabs [data-t=list]"); pg.click("[data-set='kind:touring']"); ok("no level on any Polish touring card",pg.locator(".dg").count()==0 and pg.locator(".chk").count()>=11)
+    pg.click("[data-d='t-gasienicowa'].card"); ok("TOPR link shown instead",pg.locator("#view a[href='https://lawiny.topr.pl/']").count()==1); ok("IMGW wording shown",pg.locator("#view >> text=Źródłem pochodzenia danych jest").count()==1); ok("Open-Meteo credit on page",pg.locator("#view a[href='https://open-meteo.com/']").count()==1); shot("legal")
+    pg.click("[data-a=back]"); pg.click("[data-set='kind:resort']"); ok("Tyrol level shown",pg.locator(".dg").count()==1)
+    days=sorted(d["eaws"]); del d["eaws"][days[-1]]; d["built"]+=1000
+    cx.route("**/data/latest.json*",lambda r:r.fulfill(json=d)); pg.click("[data-a=refresh]"); pg.wait_for_selector("text=stary biuletyn"); pg.click("[data-d='stanton'].card"); ok("old bulletin explained",pg.locator("#view >> text=może być wyższy").count()==1)
+    pg.click("[data-a=back]"); pg.click("#tabs [data-t=more]"); pg.click("[data-set='lang:en']"); pg.click("#tabs [data-t=list]"); txt=pg.inner_text("#view"); ok("English has no Polish leftovers",not re.search(r"śnieg|porywy|Prognoza|dni|lawin",txt))
+    # friend opens the link on another phone
+    c2=b.new_context(viewport={"width":412,"height":800},locale="en-GB",color_scheme="dark"); c2.route("**/api.open-meteo.com/**",meteo); p2=c2.new_page(); p2.goto(U+link[link.index("#r="):]); p2.wait_for_selector("text=Kuba"); ok("friend's phone shows the report in English",p2.locator("text=Powder · OK").count()==1); p2.click("[data-a=back]") if False else None; p2.screenshot(path="/tmp/s_dark.png")
+    p2.goto("about:blank"); p2.goto(U+"#r=eyJwIjoieCJ9"); p2.wait_for_selector(".card"); ok("broken link ignored",True)
+    print("errors:",[e for e in errs if "ERR_INTERNET" not in e and "ERR_FAILED" not in e][:8]); b.close()
+print("FAILED" if bad else "ALL PASSED",bad)

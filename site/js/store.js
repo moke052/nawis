@@ -1,0 +1,142 @@
+// Nawis - Copyright (C) 2026 Nawis contributors. SPDX-License-Identifier: GPL-3.0-or-later
+// Everything kept on the phone: settings, the shared data file and offline areas.
+import { PLACES, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactGrid, gridKeysFor, gridPoint, GRID_STEP } from "./core.js";
+
+const get = (k, d) => { try { const v = localStorage.getItem("sc." + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const put = (k, v) => { try { localStorage.setItem("sc." + k, JSON.stringify(v)); return true; } catch { return false; } };
+export const prefs = Object.assign({ lang: (navigator.language || "").startsWith("pl") ? "pl" : "en", sun: false, perf: "balanced", kind: "resort", sort: "5d", base: "topo" }, get("prefs", {}));
+if (!["topo", "relief"].includes(prefs.base)) prefs.base = "topo";
+export const savePrefs = () => put("prefs", prefs);
+
+let mine = Object.assign({ hidden: [], custom: [], over: {} }, get("places", {}));
+export const allPlaces = () => PLACES.filter((p) => !mine.hidden.includes(p.id)).map((p) => ({ ...p, ...(mine.over[p.id] || {}) })).concat(mine.custom);
+export const hiddenPlaces = () => PLACES.filter((p) => mine.hidden.includes(p.id));
+const savePlaces = () => put("places", mine);
+export function addCustom(p) { mine.custom.push(p); savePlaces(); }
+export function hidePlace(id) { if (PLACES.some((p) => p.id === id)) mine.hidden.push(id); else mine.custom = mine.custom.filter((p) => p.id !== id); savePlaces(); }
+export function unhide(id) { mine.hidden = mine.hidden.filter((x) => x !== id); savePlaces(); }
+export function setStatus(id, status) { const c = mine.custom.find((p) => p.id === id); if (c) c.status = status; else mine.over[id] = { status }; savePlaces(); }
+
+export let reports = get("reports", []).filter((r) => Date.now() - r.t < 3 * 86400000);
+export function addReport(r) { if (reports.some((x) => x.t === r.t && x.p === r.p)) return; reports = [r, ...reports].slice(0, 60); put("reports", reports); }
+
+// ---------- downloads ----------
+async function getJSON(url, ms = 12000, opts) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try { const r = await fetch(url, { ...opts, signal: ac.signal }); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.reason || "HTTP " + r.status); return j; } finally { clearTimeout(t); }
+}
+const DATA = "sc-data";
+const readSaved = async (key) => { try { const r = await (await caches.open(DATA)).match(key); return r ? await r.json() : null; } catch { return null; } };
+const writeSaved = async (key, obj) => { try { await (await caches.open(DATA)).put(key, new Response(JSON.stringify(obj), { headers: { "Content-Type": "application/json" } })); } catch {} };
+
+export let shared = { spots: {}, hist: {}, models: {}, eaws: {} };
+let own = {}; // forecasts this phone downloaded itself: { id: { spot, hist, models } }
+const OLD = 12 * 3600000;
+export const spotOf = (id) => { const a = shared.spots[id], b = own[id] && own[id].spot; return a && b ? (b.at > a.at ? b : a) : a || b || null; };
+export const histOf = (id) => (own[id] && own[id].hist) || shared.hist[id] || null;
+export const modelsOf = (id) => { const a = shared.models[id], b = own[id] && own[id].models; const m = a && b ? (b.at > a.at ? b : a) : a || b; return m && Date.now() - m.at < 24 * 3600000 ? m.m : null; };
+
+export async function loadSaved() {
+  const [s, o, g] = await Promise.all([readSaved("latest"), readSaved("own"), readSaved("grid")]);
+  if (s) shared = s; if (o) own = o; if (g) grid = g;
+  return !!(s || o);
+}
+/** The small shared file first; only what is missing or old comes straight from Open-Meteo. */
+export async function refresh(places, force) {
+  let ok = false, error = null;
+  try {
+    const j = await getJSON("data/latest.json", 12000, { cache: "no-cache" });
+    if (j && j.spots && j.built >= (shared.built || 0)) { shared = j; await writeSaved("latest", j); }
+    ok = true;
+  } catch (e) { error = e; }
+  const pause = get("pause", 0);
+  const need = places.filter((p) => { const s = spotOf(p.id); return !s || s.e !== Math.round(p.elev) || Date.now() - s.at > (force ? 6 * 3600000 : OLD); });
+  if (need.length && navigator.onLine !== false && Date.now() > pause) {
+    try {
+      const now = Date.now(), list = (j) => (Array.isArray(j) ? j : [j]);
+      const f = list(await getJSON(forecastURL(need), 25000));
+      need.forEach((p, i) => { own[p.id] = { ...(own[p.id] || {}), spot: { at: now, ...compactForecast(f[i], p.elev) } }; });
+      ok = true; error = null;
+      const extra = need.filter((p) => !shared.hist[p.id] && !(own[p.id].hist && now - own[p.id].hat < 86400000));
+      if (extra.length) {
+        const [h, m] = await Promise.all([getJSON(historyURL(extra), 25000), getJSON(modelsURL(extra), 25000)].map((x) => x.then(list, () => null)));
+        extra.forEach((p, i) => { if (h) { own[p.id].hist = compactHistory(h[i]); own[p.id].hat = now; } if (m) own[p.id].models = { at: now, m: compactModels(m[i], p.elev) }; });
+      }
+    } catch (e) {
+      if (/limit/i.test(e.message)) put("pause", Date.now() + (/minut/i.test(e.message) ? 65000 : 3600000));
+      if (!ok || need.some((p) => !spotOf(p.id))) error = e;
+    }
+    Object.keys(own).forEach((id) => { if (!places.some((p) => p.id === id)) delete own[id]; });
+    await writeSaved("own", own);
+  }
+  return { ok, error };
+}
+
+export let grid = { at: 0, step: GRID_STEP, pts: {} };
+export async function loadGrid(focus) {
+  const seen = grid.at;
+  if (navigator.onLine === false) return false;
+  try { const j = await getJSON("data/grid.json", 20000, { cache: "no-cache" }); if (j.at > grid.at) grid = { ...j, pts: { ...j.pts } }; } catch {}
+  const old = (k) => { const p = grid.pts[k]; return !p || Date.now() - (p.at || grid.at) > 86400000; };
+  const need = focus ? gridKeysFor(focus).filter(old) : [];
+  if (need.length && Date.now() > get("pause", 0)) {
+    try {
+      const j = await getJSON(gridURL(need.map(gridPoint)), 25000), a = Array.isArray(j) ? j : [j], now = Date.now();
+      need.forEach((k, i) => { grid.pts[k] = { at: now, ...compactGrid(a[i]) }; });
+      await writeSaved("grid", grid); return true;
+    } catch (e) { if (/limit/i.test(e.message)) put("pause", Date.now() + 65000); }
+  }
+  if (grid.at !== seen) { await writeSaved("grid", grid); return true; }
+  return false;
+}
+
+// ---------- terrain tiles and offline areas ----------
+const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/", TILES = "sc-terrain";
+export async function terrainTile(k) {
+  try { const r = await (await caches.open(TILES)).match(TERRAIN + k + ".png"); if (r) return r.arrayBuffer(); } catch {}
+  const r = await fetch(TERRAIN + k + ".png"); if (!r.ok) throw new Error("terrain " + r.status);
+  return r.arrayBuffer();
+}
+export async function osmLines(id) {
+  const saved = await readSaved("osm-" + id); if (saved && Date.now() - saved.at < 14 * 86400000 || navigator.onLine === false) return saved;
+  try { return await getJSON(`data/osm/${id}.json`); } catch { return saved; }
+}
+const RADIUS = 12; // km
+export function packTiles(p) {
+  const out = [], dLat = RADIUS / 111, dLon = dLat / Math.cos(p.lat * Math.PI / 180);
+  for (let z = 7; z <= 12; z++) {
+    const n = 2 ** z, X = (lon) => Math.floor((lon + 180) / 360 * n), Y = (lat) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+    for (let x = X(p.lon - dLon); x <= X(p.lon + dLon); x++) for (let y = Y(p.lat + dLat); y <= Y(p.lat - dLat); y++) out.push(`${z}/${x}/${y}`);
+  }
+  return out;
+}
+export let packs = get("packs", {});
+export async function savePack(p, onProgress) {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  const c = await caches.open(TILES), keys = packTiles(p); let done = 0, bytes = 0, failed = 0;
+  const queue = keys.slice();
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    while (queue.length) {
+      const url = TERRAIN + queue.shift() + ".png";
+      try {
+        let r = await c.match(url);
+        if (!r) { r = await fetch(url); if (!r.ok) throw new Error(); await c.put(url, r.clone()); }
+        bytes += (await r.arrayBuffer()).byteLength;
+      } catch { failed++; }
+      onProgress(++done / keys.length);
+    }
+  }));
+  await loadGrid(p);
+  const osm = await osmLines(p.id); if (osm) { await writeSaved("osm-" + p.id, osm); bytes += JSON.stringify(osm).length; }
+  await writeSaved("grid", grid);
+  if (failed) return { failed, total: keys.length };
+  packs[p.id] = { at: Date.now(), bytes, name: p.name, lines: !!osm, snow: gridKeysFor(p).every((k) => grid.pts[k]) };
+  put("packs", packs);
+  return { ok: true, ...packs[p.id] };
+}
+export async function removePack(id, places) {
+  delete packs[id]; put("packs", packs);
+  const keep = new Set(Object.keys(packs).map((x) => places.find((p) => p.id === x)).filter(Boolean).flatMap(packTiles).map((k) => TERRAIN + k + ".png"));
+  const c = await caches.open(TILES); for (const q of await c.keys()) if (!keep.has(q.url)) await c.delete(q);
+  await (await caches.open(DATA)).delete("osm-" + id);
+}

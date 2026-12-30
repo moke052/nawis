@@ -1,0 +1,33 @@
+name: Update Nawis
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4,10,16,20 * * *"   # UTC; 16:17 catches the evening avalanche bulletins
+permissions: { contents: read, pages: write, id-token: write, actions: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: node scripts/fetch-data.mjs
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      # A new app version gets a new cache name, so phones update all files together.
+      - run: sed -i "s/sc-shell-[0-9a-z]*\"/sc-shell-${GITHUB_SHA::8}\"/" site/sw.js
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      # GitHub pauses schedules after 60 quiet days; this keeps ours switched on.
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
+        env: { GH_TOKEN: "${{ github.token }}" }
+        continue-on-error: true
