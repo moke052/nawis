@@ -8,7 +8,7 @@
 
 <img src="docs/screenshot.jpg" width="100%" alt="Forecast panel for Hala Gąsienicowa beside a map of the Tatras shaded by new snow, with pistes, trails and peaks">
 
-<sub>Real data from 30 December 2026, on a computer. On a phone the panel becomes a sheet you drag over the map. Weather: Open-Meteo. Map: © OpenStreetMap contributors, SRTM, © OpenTopoMap (CC BY-SA 3.0).</sub>
+<sub>Real data from 30 December 2026, on a computer. On a phone the panel becomes a sheet you drag over the map. Weather: Open-Meteo. Map: © OpenStreetMap contributors, OpenFreeMap © OpenMapTiles. Terrain: Mapzen.</sub>
 
 ## Why
 
