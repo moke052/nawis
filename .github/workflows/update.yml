@@ -10,23 +10,31 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - run: node scripts/fetch-data.mjs
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       # A new app version gets a new cache name, so phones update all files together.
       - run: sed -i "s/sc-shell-[0-9a-z]*\"/sc-shell-${GITHUB_SHA::8}\"/" site/sw.js
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with: { path: site }
+      # A fresh upload can take a moment to appear in GitHub's list, so wait, then retry once.
+      - run: sleep 15
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 90
+      - id: retry
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v5
       # GitHub pauses schedules after 60 quiet days; this keeps ours switched on.
       - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
         env: { GH_TOKEN: "${{ github.token }}" }
