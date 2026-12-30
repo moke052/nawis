@@ -6,12 +6,9 @@
 
 *Nawis* is Polish for a snow cornice: the overhanging lip of snow that wind builds on a ridge.
 
-<p>
-  <img src="docs/places.jpg" width="250" alt="List of ski resorts with new snow, gusts, freezing level and a 10-day snowfall chart">
-  <img src="docs/map.jpg" width="560" alt="3D map of the Tatras coloured by new snow, with pistes, trails and peaks">
-</p>
+<img src="docs/screenshot.jpg" width="100%" alt="Forecast panel for Hala Gąsienicowa beside a map of the Tatras shaded by new snow, with pistes, trails and peaks">
 
-<sub>Screenshots from 30 December 2026. Weather: Open-Meteo. Map: © OpenStreetMap contributors, SRTM, © OpenTopoMap (CC BY-SA 3.0).</sub>
+<sub>Real data from 30 December 2026, on a computer. On a phone the panel becomes a sheet you drag over the map. Weather: Open-Meteo. Map: © OpenStreetMap contributors, SRTM, © OpenTopoMap (CC BY-SA 3.0).</sub>
 
 ## Why
 
@@ -21,9 +18,9 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 
 ## What it does
 
-- **Forecast for 10 days:** new snow, gusts and freezing level at the height you ski, with a comparison of three weather models.
+- **Forecast for 10 days:** new snow, gusts and freezing level at the height you ski. Hatching in the chart shows how far three weather models disagree.
 - **Resorts and touring kept apart:** each place gets a snow-base status and a separate off-piste rating, such as powder, wind-affected or poor.
-- **3D snow map:** new snow by height, slope angle, pistes, lifts, trails and huts.
+- **Snow map, flat or 3D:** new snow by height, slope angle, pistes, lifts, trails and huts.
 - **Works offline:** save the map, slopes and forecast within 12 km of a place before you leave.
 - **Sun mode:** black on white, with bigger text and buttons.
 - **Your own places:** search for any town, resort or peak.
@@ -76,7 +73,8 @@ the app on your phone, which keeps its own copy
 | `site/js/core.js` | Places, snow rules and ratings |
 | `site/js/map.js` | The 3D map and its layers |
 | `site/js/store.js` | Saved data and offline maps |
-| `site/js/app.js` | Screens |
+| `site/js/app.js` | Screens and the sheet |
+| `site/js/icons.js` | Line icons |
 | `scripts/fetch-data.mjs` | The job that collects the data |
 | `test/` | Browser tests with simulated weather |
 
