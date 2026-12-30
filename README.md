@@ -26,6 +26,7 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 - **Works offline:** save the map, slopes and forecast within 12 km of a place before you leave.
 - **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.
+- **Your location:** snow and avalanche info where you are, distances and a nearest-first list. Your position stays on your phone, rounded to about 1 km, and is only sent to Open-Meteo if you ask for a forecast there.
 - **Reports between friends:** send what you found outside as a link in any chat. Nothing is posted publicly.
 - **Polish stations and warnings:** current IMGW readings and official weather warnings.
 
@@ -84,7 +85,7 @@ To run your own copy, set up powder alerts or run the tests, see [docs/HOSTING.m
 
 ## Privacy
 
-There are no accounts, ads or tracking. Your settings, places and reports stay on your phone. The services that deliver data can see your IP address, as with any website.
+There are no accounts, ads or tracking. Your settings, places, position and reports stay on your phone. The services that deliver data can see your IP address, as with any website.
 
 ## Contributing
 

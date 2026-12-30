@@ -274,6 +274,11 @@ export function dayAlerts(d) {
 }
 
 // ---------- avalanche danger ----------
+/** A forecast for where the phone is. The danger level is never guessed from a neighbouring place; only the rescue service is. */
+export function herePlace(lat, lon, elev) {
+  const la = Math.round(lat * 100) / 100, lo = Math.round(lon * 100) / 100, near = PLACES.map((p) => ({ p, d: km(p, { lat: la, lon: lo }) })).sort((a, b) => a.d - b.d)[0];
+  return { id: "here", name: "", region: "", lat: la, lon: lo, elev: Math.max(0, Math.round(elev / 10) * 10), season: DEFAULT_SEASON, eaws: [], teryt: near.d <= 25 ? near.p.teryt : [], near: near.d <= 25 ? near.p.id : null, kind: "touring", group: "custom" };
+}
 export const DANGER = [null, ["Low", "Małe", "#7ED957", "#0B1424"], ["Moderate", "Umiarkowane", "#FFE14D", "#0B1424"], ["Considerable", "Znaczne", "#FF9A1F", "#0B1424"], ["High", "Duże", "#F03A3A", "#fff"], ["Very high", "Bardzo duże", "#8B0000", "#fff"]];
 export const ymd = (ms, tz = "Europe/Warsaw") => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 /** Danger for a place. `today` is false when only yesterday's bulletin is available; older ones are never used. */
@@ -301,6 +306,7 @@ export function compactRatings(json, regions) {
 }
 /** Bulletin and mountain rescue for each area. Phone numbers checked 30 Dec 2026, see DATA-SOURCES.md. */
 export function service(p) {
+  if (p.near) { const n = PLACES.find((x) => x.id === p.near); if (n) return { ...service(n), key: p.id }; }
   const id = (p.eaws || [])[0] || "", PL = { tel: "+48601100300", show: "985, 601 100 300" };
   if (id.startsWith("PL-12")) return { ...PL, key: "PL-12", short: "TOPR", name: T("TOPR, Tatra mountain rescue", "TOPR, ratownicy tatrzańscy"), link: T("TOPR bulletin", "Komunikat TOPR"), url: "https://lawiny.topr.pl/" };
   if (p.teryt && p.teryt.length) {
@@ -363,8 +369,8 @@ export function snowpack(hist, depth, nowMs = Date.now()) {
   const out = layers.map((l, i) => {
     const a = ages[i], [type, label] = l.wet ? ["wet", T("Rain-affected snow", "Śnieg po deszczu")] : l.gust >= 50 ? ["slab", a <= 3 ? T("Fresh wind slab", "Świeża deska śnieżna") : T("Wind slab", "Deska śnieżna")]
       : a <= 3 ? ["new", T("New snow", "Świeży śnieg")] : a > 21 ? ["old", T("Old snow", "Stary śnieg")] : ["settled", T("Settled snow", "Osiadły śnieg")];
-    const crust = l.crust ? `${l.crust.rain ? T("Rain crust", "Szreń po deszczu") : T("Melt-freeze crust", "Szreń")}, ${dm(l.crust.at)}` : null;
-    return { ...l, cm: raw[i] * k, age: a, type, label, feel: pick(FEEL[type]), crust, dates: l.from === l.to ? dm(l.from) : `${dm(l.from)}–${dm(l.to)}` };
+    const hard = l.crust ? (l.crust.rain ? T("Rain crust", "Szreń po deszczu") : T("Melt-freeze crust", "Szreń")) : null, crust = l.crust ? `${l.crust.rain ? T("Rain crust", "Szreń po deszczu") : T("Melt-freeze crust", "Szreń")}, ${dm(l.crust.at)}` : null;
+    return { ...l, cm: raw[i] * k, age: a, type, label, feel: pick(FEEL[type]), hard, crust, dates: l.from === l.to ? dm(l.from) : `${dm(l.from)}–${dm(l.to)}` };
   }).reverse();
   const w = [], weakT = T("Weak layer", "Słaba warstwa"), crustT = T("Snow on a crust", "Śnieg na szreni"); let above = 0;
   out.forEach((l, i) => {

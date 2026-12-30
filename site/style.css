@@ -38,7 +38,8 @@ h2,.h2{font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.015em;col
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--fill);border-radius:22px;padding:3px}.seg button{min-height:40px;border-radius:19px;text-align:center;font-size:15px;font-weight:500}.seg button.on{background:var(--thumb);font-weight:600;box-shadow:0 1px 4px #0002}
 .card{background:var(--group);border-radius:26px;padding:14px 16px;margin-bottom:12px}.card>p:first-child{margin-top:0}.card>p:last-child{margin-bottom:0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.bd{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff;background:var(--resort)}.bd.touring{background:var(--touring)}.bd.find{background:var(--fill);color:var(--blue)}.bd .i{width:23px;height:23px}.gr{flex:1;min-width:0}
+.bd{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff;background:var(--resort)}.bd.touring{background:var(--touring)}.bd.me{background:#0A84FF}.i.go{color:var(--muted)}.card.slim{padding:2px 16px}
+.bd.find{background:var(--fill);color:var(--blue)}.bd .i{width:23px;height:23px}.gr{flex:1;min-width:0}
 
 /* a place in the list */
 .list{padding:4px 16px}.place{display:block;width:100%;padding:16px 0 15px;border-top:1px solid var(--line)}.place:first-child{border:0}

@@ -5,7 +5,7 @@ import * as X from "./map.js";
 import { ic, wx } from "./icons.js";
 const { T, cm, deg } = K, $ = (q, r = document) => r.querySelector(q), P = S.prefs;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let tab = "list", detail = null, scroll = 0, places = [], cache = {}, busy = false, failed = false, packing = null, query = "", found = null;
+let tab = "list", detail = null, scroll = 0, places = [], cache = {}, busy = false, failed = false, packing = null, finding = false, query = "", found = null;
 
 // ---------- data for one place ----------
 function info(p) {
@@ -83,7 +83,7 @@ function gainHTML(f) {
 const surface = (p, f) => { const k = K.snowpack(S.histOf(p.id), f.depth); return k && k.layers[0] || null; };
 function packHTML(p, f) {
   const k = K.snowpack(S.histOf(p.id), f.depth); if (!k) return ""; const t = k.layers[0], n = (l) => Math.max(1, Math.round(l.cm)); let from = 0;
-  return `<h2>${T("Type of snow", "Rodzaj śniegu")}</h2><div class="card">${t ? `<h3>${T("On top", "Na wierzchu")}: ${(t.crust || t.label).toLowerCase()}</h3><p class="muted">${t.crust ? T("Hard surface over softer snow.", "Twarda powierzchnia na miększym śniegu.") : t.feel + "."}</p><div class="pack">${k.layers.map((l) => { const a = Math.round(from); from += l.cm; return `<div class="layer ${l.type}${l.weak ? " weak" : ""}" style="min-height:${Math.min(120, Math.max(60, l.cm * 1.1))}px"><span class="cmn">${a} cm</span><span class="sw2"></span><span class="gr"><b>${l.label}</b><br><span class="sub">${l.feel}. ${T("Fell", "Spadł")} ${l.dates}.${l.crust ? ` ${l.crust}.` : ""}</span></span><b>${n(l)} cm</b></div>`; }).join("")}<div class="layer ground"><span class="cmn">${Math.round(from)} cm</span><span class="sw2"></span><span class="gr sub">${T("Ground", "Grunt")}</span></div></div>` : `<p>${T("No snowpack at this height.", "Brak pokrywy na tej wysokości.")}</p>`}<p class="small muted">${T("An estimate from 60 days of model weather, not a measured profile. Wind can make it very different from slope to slope.", "Szacunek z 60 dni pogody modelowej, nie zmierzony profil. Przez wiatr na każdym stoku może być inaczej.")}</p></div>`;
+  return `<h2>${T("Type of snow", "Rodzaj śniegu")}</h2><div class="card">${t ? `<h3>${T("On top", "Na wierzchu")}: ${(t.hard || t.label).toLowerCase()}</h3><p class="muted">${t.crust ? T("Hard surface over softer snow.", "Twarda powierzchnia na miększym śniegu.") : t.feel + "."}</p><div class="pack">${k.layers.map((l) => { const a = Math.round(from); from += l.cm; return `<div class="layer ${l.type}${l.weak ? " weak" : ""}" style="min-height:${Math.min(120, Math.max(60, l.cm * 1.1))}px"><span class="cmn">${a} cm</span><span class="sw2"></span><span class="gr"><b>${l.label}</b><br><span class="sub">${l.feel}. ${T("Fell", "Spadł")} ${l.dates}.${l.crust ? ` ${l.crust}.` : ""}</span></span><b>${n(l)} cm</b></div>`; }).join("")}<div class="layer ground"><span class="cmn">${Math.round(from)} cm</span><span class="sw2"></span><span class="gr sub">${T("Ground", "Grunt")}</span></div></div>` : `<p>${T("No snowpack at this height.", "Brak pokrywy na tej wysokości.")}</p>`}<p class="small muted">${T("An estimate from 60 days of model weather, not a measured profile. Wind can make it very different from slope to slope.", "Szacunek z 60 dni pogody modelowej, nie zmierzony profil. Przez wiatr na każdym stoku może być inaczej.")}</p></div>`;
 }
 // ---------- friend reports ----------
 const SURF = { powder: ["Powder", "Puch"], packed: ["Wind-packed", "Zbity przez wiatr"], crust: ["Crust", "Szreń"], wet: ["Wet", "Mokry"], ice: ["Icy", "Lód"], groomed: ["Groomed", "Wyratrakowane"], thin: ["Thin, rocks", "Cienko, kamienie"] };
@@ -102,12 +102,17 @@ const searchBar = () => `<header class="hd find"><label class="sb">${ic("search"
 const segments = () => `<div class="seg">${[["resort", T("Resorts", "Ośrodki")], ["touring", T("Touring", "Skitury")]].map(([v, l]) => `<button data-set="kind:${v}" class="${tab === "list" && P.kind === v ? "on" : ""}">${l}</button>`).join("")}<button data-t="outlook" class="${tab === "outlook" ? "on" : ""}">${T("Outlook", "Przegląd")}</button></div>`;
 const section = (left) => `<div class="sec"><div>${left}${ageHTML(oldest())}</div><button class="rb${busy ? " busy" : ""}" data-a="refresh" aria-label="${T("Refresh", "Odśwież")}">${ic("refresh")}</button></div>`;
 const badge = (p) => `<span class="bd ${p.kind}">${ic(p.kind === "touring" ? "peak" : "lift")}</span>`;
-const SORT = () => [["5d", T("Most snow in 5 days", "Najwięcej śniegu w 5 dni")], ["610", T("Most snow on days 6–10", "Najwięcej śniegu w dniach 6–10")], ["mine", T("My order", "Moja kolejność")]];
+const SORT = () => [["5d", T("Most snow in 5 days", "Najwięcej śniegu w 5 dni")], ["610", T("Most snow on days 6–10", "Najwięcej śniegu w dniach 6–10")], ["near", T("Nearest to me", "Najbliżej mnie")], ["mine", T("My order", "Moja kolejność")]];
+const away = (p) => (S.here ? K.km(S.here, p) : null), awayText = (p) => (S.here && p.id !== "here" ? `, ${Math.round(away(p))}&nbsp;km` : "");
+const hereRow = () => {
+  const p = places.find((x) => x.id === "here"), i = p && info(p);
+  return `<div class="card slim"><button class="row" data-a="here"><span class="bd me">${ic("locate")}</span><span class="gr"><b>${T("My location", "Moja lokalizacja")}</b><br><span class="sub">${finding ? T("Finding you…", "Szukam Cię…") : i && i.f ? `${Math.round(p.elev)} m, ${K.age(S.here ? S.here.at : i.f.at).text}` : T("Snow and avalanche info where you are", "Śnieg i lawiny tam, gdzie jesteś")}</span></span>${i && i.f ? `<span class="tot"><b>${cm(i.f.next5)}</b><span class="sub">${T("in 5 days", "w 5 dni")}</span></span>` : ic("next", "go")}</button></div>`;
+};
 function listHTML() {
-  const all = places.filter((p) => p.kind === P.kind).map(info), late = P.sort === "610", sum = (i) => (i.f ? (late ? i.f.next6_10 : i.f.next5) : -1), order = P.sort === "mine" ? all : all.slice().sort((a, b) => sum(b) - sum(a));
+  const all = places.filter((p) => p.kind === P.kind && p.id !== "here").map(info), late = P.sort === "610", sum = (i) => (i.f ? (late ? i.f.next6_10 : i.f.next5) : -1), order = P.sort === "near" && S.here ? all.slice().sort((a, b) => away(a.p) - away(b.p)) : P.sort === "mine" ? all : all.slice().sort((a, b) => sum(b) - sum(a));
   return searchBar() + segments() + section(`<button class="h2" data-a="sort">${SORT().find(([k]) => k === P.sort)[1]}${ic("down")}</button>`)
-    + `<div class="card list">`
-    + order.map((i) => (i.f ? `<button class="place" data-d="${i.p.id}"><span class="r">${badge(i.p)}<span class="gr"><span class="nm">${esc(i.p.name)}</span><span class="sub">${esc(K.pick(i.p.region))}, ${Math.round(i.p.elev)}&nbsp;m</span></span><span class="tot"><b>${cm(sum(i))}</b><span class="sub">${late ? T("days 6–10", "dni 6–10") : T("in 5 days", "w 5 dni")}</span></span></span>${chart(i.p.id, i.f)}${states(i)}<span class="sub">${((t) => (t ? T(`On top: ${(t.crust || t.label).toLowerCase()}. `, `Na wierzchu: ${(t.crust || t.label).toLowerCase()}. `) : ""))(surface(i.p, i.f))}${T(`Gusts to ${maxGust(i.f)} km/h`, `Porywy do ${maxGust(i.f)} km/h`)}${i.f.now.freeze == null ? "" : T(`, 0° at ${i.f.now.freeze} m`, `, 0° na ${i.f.now.freeze} m`)}${reportsFor(i.p.id).length ? `, ${T("friends' reports", "relacje znajomych")}: ${reportsFor(i.p.id).length}` : ""}</span></button>`
+    + hereRow() + `<div class="card list">`
+    + order.map((i) => (i.f ? `<button class="place" data-d="${i.p.id}"><span class="r">${badge(i.p)}<span class="gr"><span class="nm">${esc(i.p.name)}</span><span class="sub">${esc(K.pick(i.p.region))}, ${Math.round(i.p.elev)}&nbsp;m${awayText(i.p)}</span></span><span class="tot"><b>${cm(sum(i))}</b><span class="sub">${late ? T("days 6–10", "dni 6–10") : T("in 5 days", "w 5 dni")}</span></span></span>${chart(i.p.id, i.f)}${states(i)}<span class="sub">${((t) => (t ? T(`On top: ${(t.hard || t.label).toLowerCase()}. `, `Na wierzchu: ${(t.hard || t.label).toLowerCase()}. `) : ""))(surface(i.p, i.f))}${T(`Gusts to ${maxGust(i.f)} km/h`, `Porywy do ${maxGust(i.f)} km/h`)}${i.f.now.freeze == null ? "" : T(`, 0° at ${i.f.now.freeze} m`, `, 0° na ${i.f.now.freeze} m`)}${reportsFor(i.p.id).length ? `, ${T("friends' reports", "relacje znajomych")}: ${reportsFor(i.p.id).length}` : ""}</span></button>`
       : `<div class="place"><span class="nm">${esc(i.p.name)}</span><p class="muted">${busy ? T("Loading…", "Wczytuję…") : i.expired ? T("The saved forecast has run out. Connect to update.", "Zapisana prognoza wygasła. Połącz się, aby odświeżyć.") : T("No forecast saved. Connect and refresh.", "Brak zapisanej prognozy. Połącz się i odśwież.")}</p></div>`)).join("")
     + (order.length ? "" : `<p>${T("Nothing here yet. Search for one above.", "Nic tu jeszcze nie ma. Wyszukaj je powyżej.")}</p>`) + `</div>${key()}${METEO()}`;
 }
@@ -122,7 +127,7 @@ const packRow = (p) => { const k = S.packs[p.id]; if (packing && packing.id === 
 function detailHTML(p) {
   const i = info(p), f = i.f, sv = K.service(p), rep = K.PLACES.some((x) => x.id === p.id), rs = reportsFor(p.id), saved = S.packs[p.id];
   const act = (attr, icon, label, main) => `<button class="act${main ? " main" : ""}" ${attr}>${ic(icon)}${label}</button>`;
-  const h = title(esc(p.name), `<p class="where">${esc(K.pick(p.region))}, ${Math.round(p.elev)}&nbsp;m</p>${ageHTML((S.spotOf(p.id) || {}).at || null)}`, shut())
+  const h = title(esc(p.name), `<p class="where">${esc(K.pick(p.region))}, ${Math.round(p.elev)}&nbsp;m${S.here && p.id !== "here" ? T(`, ${Math.round(away(p))} km from you`, `, ${Math.round(away(p))} km od Ciebie`) : ""}</p>${ageHTML((S.spotOf(p.id) || {}).at || null)}`, shut())
     + `<div class="acts">${act(`data-pack="${p.id}"`, saved ? "check" : "save", saved ? T("Saved", "Zapisane") : T("Offline", "Offline"), true)}<a class="act" href="${sv.url}" target="_blank" rel="noopener" title="${esc(sv.link)}">${ic("warn")}${T("Avalanches", "Lawiny")}</a>${rep ? act(`data-rep="${p.id}"`, "note", T("Report", "Relacja")) : ""}${act(`data-map="${p.id}"`, "map", T("Map", "Mapa"))}</div>`;
   if (!f) return h + `<div class="card">${T("No valid forecast. Connect to update.", "Brak ważnej prognozy. Połącz się, aby odświeżyć.")}</div><h2>${T("Avalanche danger", "Zagrożenie lawinowe")}</h2><div class="card">${dangerHTML(p, i.danger)}</div>${rescueHTML(p)}`;
   return h + `<dl class="strip">${[[T("Now", "Teraz"), `${wx(f.now.code)}${deg(f.now.temp)}`], [T("5 days", "5 dni"), cm(f.next5)], [T("Gusts, 12 h", "Porywy, 12 h"), `${maxGust(f)} km/h`], [T("0° level", "Izoterma 0°"), f.now.freeze == null ? "—" : `${f.now.freeze} m`]].map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join("")}</dl>
@@ -159,7 +164,7 @@ function moreHTML() {
   <h2>${T("Map performance", "Wydajność mapy")}</h2>${opt("perf", [["outdoor", T("Outdoor (saves battery)", "W terenie (oszczędza baterię)")], ["balanced", T("Balanced", "Zrównoważona")], ["max", T("Maximum", "Maksymalna")]])}
   <h2>${T("Places", "Miejsca")}</h2><button class="btn main" data-a="add">${ic("plus")}${T("Add a place", "Dodaj miejsce")}</button>${hid.map((p) => `<button class="btn" data-un="${p.id}">${T("Show again:", "Przywróć:")} ${esc(p.name)}</button>`).join("")}
   <h2>${T("Offline maps", "Mapy offline")}</h2><div class="card">${pk.length ? pk.map((id) => `<div class="row"><span>${esc(S.packs[id].name)}<br><span class="small muted">${K.age(S.packs[id].at).text}, ${(S.packs[id].bytes / 1e6).toFixed(1)} MB</span></span><button class="btn red" data-unpack="${id}">${T("Delete", "Usuń")}</button></div>`).join("") : `<p>${T("None saved. Open a place and tap Save for offline.", "Brak. Otwórz miejsce i stuknij Zapisz offline.")}</p>`}</div>
-  <h2>${T("Sources", "Źródła")}</h2><div class="card small">${METEO()}<p>${T("Weather models", "Modele pogodowe")}: DWD, ECMWF, NOAA. ${T("Place search", "Wyszukiwanie miejsc")}: GeoNames</p>${IMGW}<p>${T("Avalanche level for Tyrol only", "Stopień lawinowy tylko dla Tyrolu")}: Avalanche Warning Service of the Province of Tyrol, avalanche.report (CC BY 4.0)</p><p>${T("Trails, pistes, huts", "Szlaki, trasy, schroniska")}: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (ODbL)</p><p>${T("Topo map", "Mapa topo")}: © OpenStreetMap, SRTM, OpenTopoMap (CC-BY-SA)</p><p>${T("Terrain", "Teren")}: Mapzen; SRTM/GMTED2010 courtesy of the U.S. Geological Survey; EU-DEM produced using Copernicus data and information funded by the European Union; Digitales Geländemodell (DGM) Österreich</p></div><h2>${T("Privacy", "Prywatność")}</h2><div class="card small"><p>${T("No accounts, no ads, no tracking. Your settings, places and reports stay on this phone. Your location is used only on the map, if you allow it, and isn't sent to us.", "Bez kont, reklam i śledzenia. Ustawienia, miejsca i relacje zostają w tym telefonie. Lokalizacja jest używana tylko na mapie, za Twoją zgodą, i nie jest do nas wysyłana.")}</p><p>${T("Like any website, the services that deliver data can see your IP address: GitHub, Open-Meteo, OpenTopoMap and Amazon (terrain).", "Jak przy każdej stronie, usługi dostarczające dane widzą Twój adres IP: GitHub, Open-Meteo, OpenTopoMap i Amazon (teren).")}</p></div><h2>${T("Safety", "Bezpieczeństwo")}</h2><div class="card small"><p>${T("Unofficial app, not connected with TOPR, GOPR, IMGW or any avalanche service. Nawis is a planning aid. It doesn't replace the avalanche bulletin or your own judgement.", "Aplikacja nieoficjalna, niezwiązana z TOPR, GOPR, IMGW ani służbami lawinowymi. Nawis pomaga w planowaniu. Nie zastępuje biuletynu lawinowego ani własnej oceny.")}</p></div>`;
+  <h2>${T("Sources", "Źródła")}</h2><div class="card small">${METEO()}<p>${T("Weather models", "Modele pogodowe")}: DWD, ECMWF, NOAA. ${T("Place search", "Wyszukiwanie miejsc")}: GeoNames</p>${IMGW}<p>${T("Avalanche level for Tyrol only", "Stopień lawinowy tylko dla Tyrolu")}: Avalanche Warning Service of the Province of Tyrol, avalanche.report (CC BY 4.0)</p><p>${T("Trails, pistes, huts", "Szlaki, trasy, schroniska")}: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (ODbL)</p><p>${T("Topo map", "Mapa topo")}: © OpenStreetMap, SRTM, OpenTopoMap (CC-BY-SA)</p><p>${T("Terrain", "Teren")}: Mapzen; SRTM/GMTED2010 courtesy of the U.S. Geological Survey; EU-DEM produced using Copernicus data and information funded by the European Union; Digitales Geländemodell (DGM) Österreich</p></div><h2>${T("Privacy", "Prywatność")}</h2><div class="card small"><p>${T("No accounts, no ads, no tracking. Your settings, places and reports stay on this phone. Your location is used only if you allow it: for the map, distances and My location. It is kept on this phone, rounded to about 1 km. If you open My location, that rounded position goes to Open-Meteo to get its forecast.", "Bez kont, reklam i śledzenia. Ustawienia, miejsca i relacje zostają w tym telefonie. Lokalizacja jest używana tylko za Twoją zgodą: na mapie, do odległości i w Mojej lokalizacji. Zostaje w tym telefonie, zaokrąglona do ok. 1 km. Gdy otworzysz Moją lokalizację, ta zaokrąglona pozycja trafia do Open-Meteo po prognozę.")}</p><p>${T("Like any website, the services that deliver data can see your IP address: GitHub, Open-Meteo, OpenTopoMap and Amazon (terrain).", "Jak przy każdej stronie, usługi dostarczające dane widzą Twój adres IP: GitHub, Open-Meteo, OpenTopoMap i Amazon (teren).")}</p></div>${S.here ? `<button class="btn red" data-a="forget">${T("Delete my position", "Usuń moją pozycję")}</button>` : ""}<h2>${T("Safety", "Bezpieczeństwo")}</h2><div class="card small"><p>${T("Unofficial app, not connected with TOPR, GOPR, IMGW or any avalanche service. Nawis is a planning aid. It doesn't replace the avalanche bulletin or your own judgement.", "Aplikacja nieoficjalna, niezwiązana z TOPR, GOPR, IMGW ani służbami lawinowymi. Nawis pomaga w planowaniu. Nie zastępuje biuletynu lawinowego ani własnej oceny.")}</p></div>`;
 }
 
 // ---------- map and sheet ----------
@@ -194,11 +199,24 @@ async function startMap(ask) {
   if (mapWanted && X.isOpen()) return; if (!ask && !mapWanted && thrifty()) return;
   mapWanted = true; mapFailed = false; mapUI();
   try {
-    await X.openMap({ spots: places.map(info), focus: places.find((p) => p.id === detail) || null, dark: dark(), savePrefs: S.savePrefs, onGrid: mapStatus, onRotate: turn, onBase: () => {},
+    await X.openMap({ onHere: (c) => { const first = !S.here; S.setHere(c.latitude, c.longitude); if (first || P.sort === "near") render(true); }, onNoGps: noGps, spots: places.filter((p) => p.id !== "here" || detail === "here").map(info), focus: places.find((p) => p.id === detail) || null, dark: dark(), savePrefs: S.savePrefs, onGrid: mapStatus, onRotate: turn, onBase: () => {},
       pad: () => (side.matches ? { left: sheet.offsetWidth + 16, bottom: 0 } : { left: 0, bottom: height(snap) + 8 }),
       onPin: (p) => openPlace(p.id), onEmpty: () => { if (!side.matches && snap !== "peek") setSnap("peek"); },
       on3d: (v) => { const e = $("#m3"); if (e) e.classList.toggle("on", v); } });
   } catch (e) { mapFailed = true; mapUI(); console.warn(e); }
+}
+const noGps = (e) => toast(e && e.code === 1 ? T("Location is off for Nawis. Allow it in your phone's or browser's settings.", "Lokalizacja jest wyłączona dla Nawis. Włącz ją w ustawieniach telefonu lub przeglądarki.") : T("No position found. Try again under open sky.", "Nie znaleziono pozycji. Spróbuj pod gołym niebem."));
+const whereAmI = () => new Promise((ok, no) => (navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok(p.coords), no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }) : no({ code: 2 })));
+/** Finds the phone once and remembers it. With `forecast`, also makes "My location" a place with its own forecast. */
+async function findMe(forecast) {
+  if (finding) return; finding = true; render(true);
+  try {
+    const c = await whereAmI(); S.setHere(c.latitude, c.longitude);
+    if (forecast) {
+      let h = null; try { h = await X.heightAt(c.latitude, c.longitude); } catch {} if (h == null) h = c.altitude; if (h == null) { finding = false; render(true); return toast(T("Your height isn't known here without a connection.", "Bez połączenia nie znam wysokości w tym miejscu.")); }
+      S.addCustom(K.herePlace(c.latitude, c.longitude, h)); finding = false; render(true); openPlace("here"); update();
+    }
+  } catch (e) { noGps(e); } finally { finding = false; render(true); }
 }
 function openPlace(id) {
   if (query) { clearSearch(); setSnap("half"); } if (tab !== "more" && document.activeElement) document.activeElement.blur();
@@ -220,11 +238,12 @@ addEventListener("resize", () => { put(height(snap)); X.resize(); });
 function render(keep) {
   K.setLang(P.lang); root.lang = P.lang; root.classList.toggle("sun", P.sun); document.body.classList.toggle("outdoor", P.perf === "outdoor");
   root.classList.toggle("glass", !P.sun && P.perf !== "outdoor" && !matchMedia("(prefers-reduced-transparency:reduce)").matches);
-  places = S.allPlaces(); cache = {}; const y = view.scrollTop, dp = detail && places.find((p) => p.id === detail);
+  places = S.allPlaces(); cache = {}; places.forEach((p) => { if (p.id === "here") { p.name = T("My location", "Moja lokalizacja"); p.region = p.near ? T(`Near ${K.PLACES.find((x) => x.id === p.near).name}`, `Okolice: ${K.PLACES.find((x) => x.id === p.near).name}`) : `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; } });
+  const y = view.scrollTop, dp = detail && places.find((p) => p.id === detail);
   const typing = document.activeElement && document.activeElement.id === "q";
   view.innerHTML = dp ? detailHTML(dp) : tab === "more" ? moreHTML() : query.trim() ? searchHTML() : tab === "outlook" ? outlookHTML() : listHTML();
   const hd = view.querySelector(".hd"); if (typing && hd.matches(".find")) hd.remove(); else $("#head").replaceChildren(hd); // stays put, so nothing scrolls behind it
-  mapUI(); X.setTheme(dark()); X.setSpots(places.map(info));
+  mapUI(); X.setTheme(dark()); X.setSpots(places.filter((p) => p.id !== "here" || detail === "here").map(info));
   view.scrollTop = keep ? y : 0;
 }
 async function update(force) {
@@ -267,7 +286,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset, find = (id) => places.find((p) => p.id === id);
   if (d.t) { const was = tab; tab = d.t; detail = null; clearSearch(); if (tab === "more") { listSnap = snap; setSnap("full"); } else if (was === "more") setSnap(listSnap); else if (snap === "peek") setSnap("half"); X.focus(null); render(); }
   else if (d.d) openPlace(d.d);
-  else if (d.set) { const [k, v] = d.set.split(":"); P[k] = v; if (k === "kind") tab = "list"; S.savePrefs(); if (k === "perf") { X.closeMap(); if (mapWanted) startMap(true); } if (k === "sort") dlg.close(); render(k !== "kind" && k !== "sort"); }
+  else if (d.set) { const [k, v] = d.set.split(":"); P[k] = v; if (k === "kind") tab = "list"; S.savePrefs(); if (k === "perf") { X.closeMap(); if (mapWanted) startMap(true); } if (k === "sort") { dlg.close(); if (v === "near" && !S.here) findMe(); } render(k !== "kind" && k !== "sort"); }
   else if (d.lv) { const [id, n] = d.lv.split(":"); S.setLevel(K.service(find(id)).key, +n, K.ymd(Date.now())); render(true); }
   else if (d.st) { const [id, v] = d.st.split(":"); S.setStatus(id, v); render(true); }
   else if (d.hide) { if (b.dataset.sure) { S.hidePlace(d.hide); detail = null; X.focus(null); render(); } else { b.dataset.sure = 1; b.textContent = T("Tap again to remove", "Stuknij ponownie, aby usunąć"); } }
@@ -286,6 +305,8 @@ document.addEventListener("click", async (e) => {
   else if (d.a === "layers") layersDialog();
   else if (d.a === "north") X.north();
   else if (d.a === "locate") X.locate();
+  else if (d.a === "here") findMe(true);
+  else if (d.a === "forget") { S.forgetHere(); if (P.sort === "near") { P.sort = "5d"; S.savePrefs(); } render(true); toast(T("Your position is deleted from this phone.", "Pozycja usunięta z tego telefonu.")); }
   else if (d.a === "openmap") { setSnap("half"); startMap(true); }
   else if (d.a === "sort") openDlg(`<h1>${T("Sort places", "Sortuj miejsca")}</h1><div class="opts col">${SORT().map(([v, l]) => `<button data-set="sort:${v}" class="${P.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>${closeBtn()}`, "low");
   else if (d.a === "sun") { P.sun = !P.sun; S.savePrefs(); render(true); }

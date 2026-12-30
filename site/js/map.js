@@ -159,7 +159,7 @@ export async function openMap(o) {
       line("lift", "l", { "line-color": "#111", "line-width": 1.6 })] },
   });
   // The buttons are ours (see app.js); this control only does the work. Credits stay on screen in .mcr.
-  geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }); M.addControl(geo, "top-right");
+  geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }); M.addControl(geo, "top-right"); geo.on("geolocate", (e) => host.onHere(e.coords)); geo.on("error", (e) => host.onNoGps(e));
   M.on("rotate", () => host.onRotate(M.getBearing()));
   const setup = () => {
     if (ready || !M) return; ready = true;
@@ -205,6 +205,11 @@ export function setTheme(v) {
   p("shade", "hillshade-shadow-color", v ? "#0C1118" : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
   p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111");
 }
+/** Ground height from the terrain tile; works offline in saved areas. */
+export async function heightAt(lat, lon) {
+  const z = 12, n = 2 ** z, r = lat * Math.PI / 180, fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n, x = Math.floor(fx), y = Math.floor(fy), e = await elevGrid(z, x, y, 256);
+  return e[Math.min(255, Math.floor((fy - y) * 256)) * 256 + Math.min(255, Math.floor((fx - x) * 256))];
+}
 export const locate = () => geo && geo.trigger();
 export const north = () => M && M.easeTo({ bearing: 0, duration: C().fade ? 300 : 0 });
 export const isOpen = () => !!M;
@@ -244,7 +249,7 @@ export async function focus(p, jump) {
   selected = p ? p.id : null; if (!M || !ready) return; drawPins(); if (!p) return;
   const r = room(); M.easeTo({ center: [p.lon, p.lat], zoom: Math.max(11.8, M.getZoom()), offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: jump || !C().fade ? 0 : 700 });
   loadGrid(p).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
-  if (lineId === p.id) return; const o = await osmLines(p.id); if (!M || selected !== p.id) return;
+  if (lineId === p.id) return; const o = await osmLines(p.near || p.id); if (!M || selected !== p.id) return;
   lineId = p.id; peaks.forEach((m) => m.remove()); peaks = [];
   M.getSource("osm").setData({ type: "FeatureCollection", features: ((o && o.lines) || []).map(([k, g, c]) => ({ type: "Feature", properties: { k, g }, geometry: { type: "LineString", coordinates: c } })) });
   ((o && o.points) || []).filter((x) => x[2]).sort((a, b) => (b[4] === "hut") - (a[4] === "hut") || b[3] - a[3]).slice(0, 60).forEach(([lon, lat, n, e, t]) => {

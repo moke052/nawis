@@ -12,7 +12,11 @@ let mine = Object.assign({ hidden: [], custom: [], over: {} }, get("places", {})
 export const allPlaces = () => PLACES.filter((p) => !mine.hidden.includes(p.id)).map((p) => ({ ...p, ...(mine.over[p.id] || {}) })).concat(mine.custom);
 export const hiddenPlaces = () => PLACES.filter((p) => mine.hidden.includes(p.id));
 const savePlaces = () => put("places", mine);
-export function addCustom(p) { mine.custom.push(p); savePlaces(); }
+export function addCustom(p) { mine.custom = mine.custom.filter((x) => x.id !== p.id).concat(p); savePlaces(); }
+/** Last known position, rounded to about 1 km, kept on this phone only. */
+export let here = get("here", null);
+export function setHere(lat, lon) { here = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, at: Date.now() }; put("here", here); }
+export function forgetHere() { here = null; put("here", null); mine.custom = mine.custom.filter((x) => x.id !== "here"); savePlaces(); delete own.here; }
 export function hidePlace(id) { if (PLACES.some((p) => p.id === id)) mine.hidden.push(id); else mine.custom = mine.custom.filter((p) => p.id !== id); savePlaces(); }
 export function unhide(id) { mine.hidden = mine.hidden.filter((x) => x !== id); savePlaces(); }
 export function setStatus(id, status) { const c = mine.custom.find((p) => p.id === id); if (c) c.status = status; else mine.over[id] = { status }; savePlaces(); }
@@ -103,6 +107,7 @@ export async function terrainTile(k) {
   return r.arrayBuffer();
 }
 export async function osmLines(id) {
+  if (!PLACES.some((p) => p.id === id)) return null; // trails exist only for the built-in places
   const saved = await readSaved("osm-" + id); if (saved && Date.now() - saved.at < 14 * 86400000 || navigator.onLine === false) return saved;
   try { return await getJSON(`data/osm/${id}.json`); } catch { return saved; }
 }
@@ -132,7 +137,7 @@ export async function savePack(p, onProgress) {
     }
   }));
   await loadGrid(p);
-  const osm = await osmLines(p.id); if (osm) { await writeSaved("osm-" + p.id, osm); bytes += JSON.stringify(osm).length; }
+  const osm = await osmLines(p.near || p.id); if (osm) { await writeSaved("osm-" + p.id, osm); bytes += JSON.stringify(osm).length; }
   await writeSaved("grid", grid);
   if (failed) return { failed, total: keys.length };
   packs[p.id] = { at: Date.now(), bytes, name: p.name, lines: !!osm, snow: gridKeysFor(p).every((k) => grid.pts[k]) };
