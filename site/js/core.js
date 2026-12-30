@@ -51,7 +51,7 @@ export function km(a, b) {
 }
 
 // ---------- Open-Meteo queries ----------
-export const HOURLY = ["snowfall", "rain", "showers", "temperature_2m", "freezing_level_height", "wind_speed_10m", "wind_gusts_10m", "weather_code", "snow_depth", "precipitation_probability"];
+export const HOURLY = ["snowfall", "rain", "showers", "temperature_2m", "freezing_level_height", "wind_speed_10m", "wind_gusts_10m", "weather_code", "snow_depth", "precipitation_probability", "wind_direction_10m"];
 const API = "https://api.open-meteo.com/v1/forecast";
 const where = (list) => `?latitude=${list.map((p) => p.lat).join(",")}&longitude=${list.map((p) => p.lon).join(",")}` + (list[0].elev != null ? `&elevation=${list.map((p) => Math.round(p.elev)).join(",")}` : "");
 const TIME = "&timezone=auto&timeformat=unixtime";
@@ -71,7 +71,7 @@ const freezeOf = (fl, temp, elev) => (fl != null ? fl : temp != null ? Math.max(
 /** Open-Meteo answer → compact columns (same shape as in data/latest.json). */
 export function compactForecast(j, elev) {
   const h = j.hourly, n = h.time.length, at = (k, i) => (h[k] && h[k][i] != null ? h[k][i] : null);
-  const o = { e: Math.round(elev), off: j.utc_offset_seconds || 0, t0: h.time[0], s: [], r: [], T: [], F: [], w: [], g: [], c: [], d: [], p: [] };
+  const o = { e: Math.round(elev), off: j.utc_offset_seconds || 0, t0: h.time[0], s: [], r: [], T: [], F: [], w: [], g: [], c: [], d: [], p: [], q: [] };
   for (let i = 0; i < n; i++) {
     const temp = at("temperature_2m", i), fl = freezeOf(at("freezing_level_height", i), temp, elev);
     const s0 = at("snowfall", i) || 0, share = fl == null ? 1 : snowShare(elev, fl);
@@ -80,10 +80,11 @@ export function compactForecast(j, elev) {
     o.T.push(r0(temp)); o.F.push(fl == null ? null : Math.round(fl / 50) * 50);
     o.w.push(r0(at("wind_speed_10m", i))); o.g.push(r0(at("wind_gusts_10m", i)));
     o.c.push(at("weather_code", i)); o.p.push(at("precipitation_probability", i));
+    const dir = at("wind_direction_10m", i); o.q.push(dir == null ? null : Math.round(dir / 45) % 8); // where the wind comes from, 0 = north
     const d = at("snow_depth", i); o.d.push(d == null ? null : Math.round(d * 100));
   }
   // Drop trailing hours the model doesn't cover.
-  while (o.T.length && o.T[o.T.length - 1] == null) ["s", "r", "T", "F", "w", "g", "c", "d", "p"].forEach((k) => o[k].pop());
+  while (o.T.length && o.T[o.T.length - 1] == null) ["s", "r", "T", "F", "w", "g", "c", "d", "p", "q"].forEach((k) => o[k].pop());
   return o;
 }
 
@@ -150,7 +151,8 @@ export function compactGrid(j) {
 // ---------- reading a forecast ----------
 export function readForecast(c, at, now = Date.now()) {
   const nowS = now / 1000, n = c.T.length, days = [];
-  let cur = null, next24 = 0, past72 = 0, last24 = 0, idx = -1;
+  let cur = null, next24 = 0, next72 = 0, past72 = 0, last24 = 0, idx = -1, wx = 0, wy = 0, blow = 0, rain24 = 0, warm = null;
+  const heights = [600, 300, 0].map((d) => Math.round((c.e - d) / 50) * 50).filter((h) => h > 0).map((h) => ({ h, next: 0, past: 0 }));
   const hours = [];
   for (let i = 0; i < n; i++) {
     const t = c.t0 + i * 3600, dayN = Math.floor((t + c.off) / 86400), hr = ((t + c.off) % 86400) / 3600;
@@ -162,16 +164,21 @@ export function readForecast(c, at, now = Date.now()) {
     if (hr >= 8 && hr <= 17) { cur.code = Math.max(cur.code, v.c); if (v.F != null) cur.fl.push(v.F); }
     if (t <= nowS && t + 3600 > nowS) idx = i;
     if (t + 3600 > nowS && t < nowS + 86400) next24 += v.s;
+    if (t + 3600 > nowS && t < nowS + 3 * 86400) next72 += v.s;
     if (t + 3600 <= nowS && t >= nowS - 86400) last24 += v.s;
     if (t + 3600 <= nowS && t >= nowS - 3 * 86400) past72 += v.s;
+    // Same rain and snow, split again for lower ground: 10 mm of water = 7 cm of snow.
+    if (v.F != null && t >= nowS - 3 * 86400 && t < nowS + 3 * 86400) heights.forEach((x) => { x[t + 3600 > nowS ? "next" : "past"] += (v.s / 0.7 + v.r) * 0.7 * snowShare(x.h, v.F); });
+    if (t >= nowS - 86400 && t < nowS + 86400) { blow = Math.max(blow, v.g); const q = c.q && c.q[i]; if (q != null && v.g >= 40) { wx += v.g * Math.sin(q * Math.PI / 4); wy += v.g * Math.cos(q * Math.PI / 4); } }
+    if (t + 3600 > nowS && t < nowS + 86400) { rain24 += v.r; if (v.T != null) warm = warm == null ? v.T : Math.max(warm, v.T); }
     if (t + 3600 > nowS && t < nowS + 48 * 3600) hours.push({ t, hr, day: dayN, off: c.off, snow: v.s, rain: v.r, temp: v.T, gust: v.g, wind: v.w, code: v.c, freeze: v.F, snowLevel: v.F == null ? null : Math.max(0, v.F - 300) });
   }
   if (idx < 0 || !hours.length) return null; // older than the forecast itself: never show old days as "today"
   days.forEach((d) => { d.freeze = d.fl.length ? d.fl.reduce((a, b) => a + b, 0) / d.fl.length : null; });
   const today = Math.floor((nowS + c.off) / 86400), k = days.findIndex((d) => d.n === today);
   const ahead = days.slice(k, k + 10).filter((d, i) => i === 0 || d.len >= 12), prev5 = days.slice(Math.max(0, k - 5), k), sum = (a) => a.reduce((x, d) => x + d.snow, 0);
-  return { at, elev: c.e, days: ahead, prev5, hours, now: hours[0], depth: c.d[idx], next24, last24, past72,
-    prev5Sum: sum(prev5), next72: sum(ahead.slice(0, 3)), next5: sum(ahead.slice(0, 5)), next6_10: sum(ahead.slice(5)) };
+  return { at, elev: c.e, days: ahead, prev5, hours, now: hours[0], depth: c.d[idx], depth72: idx >= 72 && c.d[idx] != null && c.d[idx - 72] != null ? c.d[idx] - c.d[idx - 72] : null, heights, blow, rain24, warm, windFrom: wx || wy ? (Math.round(Math.atan2(wx, wy) / (Math.PI / 4)) + 8) % 8 : null, next24, last24, past72,
+    prev5Sum: sum(prev5), next72, next5: sum(ahead.slice(0, 5)), next6_10: sum(ahead.slice(5)) };
 }
 
 export function agreement(models) {
@@ -292,18 +299,43 @@ export function compactRatings(json, regions) {
   regions.forEach((r) => { if (o[r] > 0) out[r] = [o[r], o[`${r}:high`] || 0, o[`${r}:low`] || 0]; });
   return out;
 }
-export function bulletinLink(p) {
-  const id = (p.eaws || [])[0] || "";
-  if (id.startsWith("PL-12")) return [T("TOPR bulletin", "Komunikat TOPR"), "https://lawiny.topr.pl/"];
-  if (id.startsWith("PL") || p.teryt && p.teryt.length) return [T("GOPR warnings", "Komunikaty GOPR"), "https://www.gopr.pl/"];
-  if (id.startsWith("SK")) return [T("Slovak bulletin", "Komunikat słowacki"), "https://www.laviny.sk/"];
-  if (id.startsWith("AT")) return ["avalanche.report", "https://avalanche.report/"];
-  if (id.startsWith("FR")) return ["Météo-France", "https://meteofrance.com/meteo-montagne"];
-  return [T("European bulletins", "Komunikaty europejskie"), "https://www.avalanches.org/"];
+/** Bulletin and mountain rescue for each area. Phone numbers checked 30 Dec 2026, see DATA-SOURCES.md. */
+export function service(p) {
+  const id = (p.eaws || [])[0] || "", PL = { tel: "+48601100300", show: "985, 601 100 300" };
+  if (id.startsWith("PL-12")) return { ...PL, key: "PL-12", short: "TOPR", name: T("TOPR, Tatra mountain rescue", "TOPR, ratownicy tatrzańscy"), link: T("TOPR bulletin", "Komunikat TOPR"), url: "https://lawiny.topr.pl/" };
+  if (p.teryt && p.teryt.length) {
+    const team = { "PL-01": ["Karkonosze group", "Grupa Karkonoska"], "PL-02": ["Beskidy group", "Grupa Beskidzka"], "PL-03": ["Bieszczady group", "Grupa Bieszczadzka"] }[id] || (p.id === "t-turbacz" ? ["Podhale group", "Grupa Podhalańska"] : p.group === "beskidy" ? ["Beskidy group", "Grupa Beskidzka"] : null);
+    return { ...PL, key: id || p.id, short: "GOPR", name: "GOPR" + (team ? ", " + pick(team) : T(", mountain rescue", ", ratownictwo górskie")), link: T("GOPR bulletin", "Komunikat GOPR"), url: "https://lawiny.gopr.pl/" };
+  }
+  if (id.startsWith("SK")) return { key: id, short: "HZS", name: T("HZS, Slovak mountain rescue", "HZS, słowackie ratownictwo górskie"), tel: "18300", show: "18 300", link: T("HZS bulletin", "Komunikat HZS"), url: T("https://static.laviny.sk/simple/SK_en.html", "https://static.laviny.sk/simple/SK_sk.html") };
+  if (id.startsWith("AT")) return { key: id, short: T("Tyrol", "Tyrol"), name: T("Bergrettung, Austrian mountain rescue", "Bergrettung, austriackie ratownictwo górskie"), tel: "140", show: "140", link: T("Tyrol bulletin", "Komunikat Tyrolu"), url: "https://avalanche.report/" };
+  if (id.startsWith("FR")) return { key: id, short: "Météo-France", name: T("Emergency number, France", "Numer alarmowy, Francja"), tel: "112", show: "112", link: T("Météo-France bulletin", "Komunikat Météo-France"), url: "https://meteofrance.com/meteo-montagne" };
+  return { key: p.id, short: "EAWS", name: T("Emergency number", "Numer alarmowy"), tel: "112", show: "112", link: T("European bulletins", "Komunikaty europejskie"), url: "https://www.avalanches.org/" };
+}
+/** A level the user read in the official bulletin and tapped in. It counts for that day only. */
+export function enteredDanger(e, now = Date.now()) {
+  if (!e || e.day !== ymd(now) || !DANGER[e.n]) return null; const [en, pl, color, fg] = DANGER[e.n];
+  return { n: e.n, hi: 0, lo: 0, name: T(en, pl), color, fg, date: e.day, today: true, mine: e.at };
+}
+
+// ---------- warning signs in the weather (not a danger level) ----------
+const FROM = [["north", "z północy"], ["north-east", "z północnego wschodu"], ["east", "ze wschodu"], ["south-east", "z południowego wschodu"], ["south", "z południa"], ["south-west", "z południowego zachodu"], ["west", "z zachodu"], ["north-west", "z północnego zachodu"]];
+const FACING = [["north", "północnej"], ["north-east", "północno-wschodniej"], ["east", "wschodniej"], ["south-east", "południowo-wschodniej"], ["south", "południowej"], ["south-west", "południowo-zachodniej"], ["west", "zachodniej"], ["north-west", "północno-zachodniej"]];
+export function signs(f, pack) {
+  const a = [], fresh = f.past72 + f.next24, d = f.depth || 0;
+  if (fresh >= 15) a.push({ k: "snow", t: T("New snow", "Nowy śnieg"), d: T(`${cm(fresh)} in four days, today's forecast included. New snow needs time to bond.`, `${cm(fresh)} w cztery dni, razem z dzisiejszą prognozą. Nowy śnieg potrzebuje czasu, żeby się związać.`) });
+  if (f.blow >= 50 && (fresh >= 5 || d >= 20)) a.push({ k: "wind", t: T("Wind slabs", "Deski śnieżne"), d: f.windFrom == null ? T(`Gusts to ${f.blow} km/h carry snow to sheltered slopes, below ridges and into gullies.`, `Porywy do ${f.blow} km/h przenoszą śnieg na stoki zawietrzne, pod granie i do żlebów.`)
+    : T(`Gusts to ${f.blow} km/h, mostly from the ${FROM[f.windFrom][0]}: expect loaded slopes facing ${FACING[(f.windFrom + 4) % 8][0]}, below ridges and in gullies.`, `Porywy do ${f.blow} km/h, głównie ${FROM[f.windFrom][1]}: śnieg odkłada się na stokach o wystawie ${FACING[(f.windFrom + 4) % 8][1]}, pod graniami i w żlebach.`) });
+  if (d >= 10 && (f.rain24 >= 2 || f.warm != null && f.warm >= 2)) a.push({ k: "drop", t: T("Wet snow", "Mokry śnieg"), d: f.rain24 >= 2 ? T(`${Math.round(f.rain24)} mm of rain on snow in the next 24 h.`, `${Math.round(f.rain24)} mm deszczu na śnieg w ciągu 24 h.`) : T(`Up to ${Math.round(f.warm)}° in the next 24 h softens the snow.`, `Do ${Math.round(f.warm)}° w ciągu 24 h rozmiękcza śnieg.`) });
+  ((pack && pack.warnings) || []).filter((w) => !w.slab).forEach((w) => a.push({ k: "layers", t: w.t, d: w.d }));
+  return a;
 }
 
 // ---------- estimated snow layers (60 days of model weather) ----------
 const dm = (t) => { const x = new Date(t * 1000); return `${x.getDate()} ${MON[LANG][x.getMonth()]}`; };
+const FEEL = {
+  new: ["Loose and soft", "Sypki i miękki"], slab: ["Packed by wind, can break as a plate", "Zbity przez wiatr, może pękać płytami"], settled: ["Denser and more even", "Gęstszy i bardziej jednolity"],
+  old: ["Compact old snow", "Zbity stary śnieg"], wet: ["Heavy, icy after frost", "Ciężki, po mrozie oblodzony"] };
 export function snowpack(hist, depth, nowMs = Date.now()) {
   if (!hist || !hist.length) return null;
   const now = nowMs / 1000; let layers = [], cur = null, cold = 0, from = null, prevT = null;
@@ -331,16 +363,16 @@ export function snowpack(hist, depth, nowMs = Date.now()) {
   const out = layers.map((l, i) => {
     const a = ages[i], [type, label] = l.wet ? ["wet", T("Rain-affected snow", "Śnieg po deszczu")] : l.gust >= 50 ? ["slab", a <= 3 ? T("Fresh wind slab", "Świeża deska śnieżna") : T("Wind slab", "Deska śnieżna")]
       : a <= 3 ? ["new", T("New snow", "Świeży śnieg")] : a > 21 ? ["old", T("Old snow", "Stary śnieg")] : ["settled", T("Settled snow", "Osiadły śnieg")];
-    const crust = l.crust ? `${l.crust.rain ? T("Rain crust", "Szreń po deszczu") : T("Melt-freeze crust", "Szreń")} · ${dm(l.crust.at)}` : null;
-    return { ...l, cm: raw[i] * k, age: a, type, label, crust, dates: l.from === l.to ? dm(l.from) : `${dm(l.from)}–${dm(l.to)}` };
+    const crust = l.crust ? `${l.crust.rain ? T("Rain crust", "Szreń po deszczu") : T("Melt-freeze crust", "Szreń")}, ${dm(l.crust.at)}` : null;
+    return { ...l, cm: raw[i] * k, age: a, type, label, feel: pick(FEEL[type]), crust, dates: l.from === l.to ? dm(l.from) : `${dm(l.from)}–${dm(l.to)}` };
   }).reverse();
-  const w = []; let above = 0;
+  const w = [], weakT = T("Weak layer", "Słaba warstwa"), crustT = T("Snow on a crust", "Śnieg na szreni"); let above = 0;
   out.forEach((l, i) => {
-    if (i && l.weak && above >= 15) w.push(T(`Possible weak layer about ${Math.round(above)} cm down (cold, clear spell ${dm(l.weak.from)}–${dm(l.weak.to)}).`, `Możliwa słaba warstwa ok. ${Math.round(above)} cm pod powierzchnią (mroźne, pogodne dni ${dm(l.weak.from)}–${dm(l.weak.to)}).`));
-    if (i && l.crust && above >= 10 && out.slice(0, i).some((x) => x.age < 7)) w.push(T("Recent snow sits on a crust: it may bond poorly.", "Świeży śnieg leży na szreni: może być słabo związany."));
+    if (i && l.weak && above >= 15) w.push({ t: weakT, d: T(`Possibly about ${Math.round(above)} cm down after a cold, clear spell (${dm(l.weak.from)}–${dm(l.weak.to)}).`, `Możliwa ok. ${Math.round(above)} cm pod powierzchnią, po mroźnych, pogodnych dniach (${dm(l.weak.from)}–${dm(l.weak.to)}).`) });
+    if (i && l.crust && above >= 10 && out.slice(0, i).some((x) => x.age < 7)) w.push({ t: crustT, d: T("Recent snow may bond poorly to it.", "Świeży śnieg może być z nią słabo związany.") });
     above += l.cm;
   });
-  if (out[0].type === "slab" && out[0].age <= 3) w.unshift(T("Fresh wind slabs likely on lee slopes.", "Na zawietrznych prawdopodobne świeże deski śnieżne."));
-  if (cold >= 3) w.push(T("Cold clear spell now: the next snowfall may bury a weak layer.", "Trwa mroźna, pogodna pogoda: kolejny opad może przykryć słabą warstwę."));
-  return { layers: out, warnings: [...new Set(w)], depth: D0 };
+  if (out[0].type === "slab" && out[0].age <= 3) w.unshift({ slab: true });
+  if (cold >= 3) w.push({ t: T("Weak surface forming", "Tworzy się słaba powierzchnia"), d: T("Cold, clear days now. The next snowfall may bury a weak layer.", "Mroźne, pogodne dni. Kolejny opad może przykryć słabą warstwę.") });
+  return { layers: out, warnings: w.filter((x, i) => w.findIndex((y) => y.t === x.t) === i), depth: D0 };
 }

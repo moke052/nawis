@@ -17,6 +17,9 @@ export function hidePlace(id) { if (PLACES.some((p) => p.id === id)) mine.hidden
 export function unhide(id) { mine.hidden = mine.hidden.filter((x) => x !== id); savePlaces(); }
 export function setStatus(id, status) { const c = mine.custom.find((p) => p.id === id); if (c) c.status = status; else mine.over[id] = { status }; savePlaces(); }
 
+export let levels = get("levels", {});
+export function setLevel(key, n, day) { if (n) levels[key] = { n, day, at: Date.now() }; else delete levels[key]; put("levels", levels); }
+
 export let reports = get("reports", []).filter((r) => Date.now() - r.t < 3 * 86400000);
 export function addReport(r) { if (reports.some((x) => x.t === r.t && x.p === r.p)) return; reports = [r, ...reports].slice(0, 60); put("reports", reports); }
 

@@ -21,6 +21,8 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 - **Forecast for 10 days:** new snow, gusts and freezing level at the height you ski. Hatching in the chart shows how far three weather models disagree.
 - **Resorts and touring kept apart:** each place gets a snow-base status and a separate off-piste rating, such as deep fresh snow, wind-affected or poor.
 - **Snow map, flat or 3D:** new snow by height, slope angle, pistes, lifts, trails and huts.
+- **Avalanche info for every area:** the official bulletin, mountain rescue numbers and warning signs in the weather, such as which slopes the wind is loading. Where a service hasn't allowed copying, you read its bulletin and tap the level in; it stays on your map until midnight.
+- **Snow gain and snow type:** how much fell and is coming, at three heights, and an estimated picture of the layers with what is on top.
 - **Works offline:** save the map, slopes and forecast within 12 km of a place before you leave.
 - **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.
@@ -49,7 +51,7 @@ Install first, then open a place and tap **Save for offline** on Wi-Fi.
 
 **Nawis helps you plan. It does not tell you a slope is safe.** The off-piste rating describes the snow, not the avalanche danger.
 
-Avalanche levels are shown only for Tyrol, where the licence allows it. Everywhere else the app links to the official bulletin, so read that before you go. Nawis is unofficial, comes with no warranty, and is not connected with TOPR, GOPR, IMGW or any avalanche service.
+Avalanche levels are copied only for Tyrol, where the licence allows it. Everywhere else the app sends you to the official bulletin from TOPR, GOPR, HZS or Météo-France. The warning signs and snow layers are worked out from weather models. They are not a danger level. Nawis is unofficial, comes with no warranty, and is not connected with TOPR, GOPR, IMGW or any avalanche service.
 
 ## How it works
 

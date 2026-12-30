@@ -42,6 +42,11 @@ with sync_playwright() as pw:
     ok("station warning escaped",pg.locator("text=Zawieje <b>i</b>").count()==1)
     ok("detail no sideways scrolling",pg.evaluate("document.documentElement.scrollWidth<=innerWidth"))
     pg.click(".acts [data-pack]"); pg.wait_for_selector("#pack .ok",timeout=60000); print("   ",pg.locator("#pack p").inner_text()); 
+    v=pg.inner_text("#view"); ok("rescue service and number",pg.locator("a[href='tel:+48601100300']").count()==1 and "TOPR" in v); ok("wind sign names the loaded side","wystawie wschodniej" in v and "To nie jest stopień zagrożenia" in v)
+    ok("snow gain and type shown",all(x in v for x in ("Przyrost śniegu","Nowy śnieg wg wysokości","Rodzaj śniegu","Na wierzchu"))); ok("height table agrees with the 72 h total",pg.evaluate("(()=>{const d=[...document.querySelectorAll('.kv div')].find(x=>x.innerText.includes('Następne 72 h')).querySelector('dd').innerText,h=document.querySelector('.ht .hb.next').innerText.trim();return Math.abs(parseInt(d)-parseInt(h))<=1})()")); ok("three heights",pg.locator(".ht>b").count()==3)
+    pg.click("[data-lv$=':3']"); ok("entered level shown as mine",pg.locator("#view >> text=Wpisane przez Ciebie").count()==1 and pg.locator(".pin em").count()>=1); pg.locator(".lv").scroll_into_view_if_needed(); shot("level")
+    ok("one entry covers all Tatra places",pg.evaluate("JSON.parse(localStorage['sc.levels'])['PL-12'].n")==3)
+    pg.evaluate("(()=>{const l=JSON.parse(localStorage['sc.levels']);l['PL-12'].day='2020-01-01';localStorage['sc.levels']=JSON.stringify(l)})()"); pg.reload(); pg.wait_for_selector(".place"); ok("yesterday's entry is gone",pg.locator(".dg").count()<=1); pg.click("[data-set='kind:touring']"); ok("no old level on touring cards",pg.locator(".dg").count()==0); pg.click(".place[data-d='t-gasienicowa']"); pg.wait_for_selector(".where")
     pg.evaluate("Object.defineProperty(navigator,'share',{value:undefined,configurable:true})")
     pg.click(".acts [data-rep]"); pg.click("[data-s=powder]"); pg.fill("#rn","Super <img src=x onerror=alert(1)>"); pg.fill("#rw","Kuba"); pg.click("#rs"); pg.wait_for_timeout(500)
     link=pg.evaluate("navigator.clipboard.readText()"); print("   ",link[:90]); ok("report escaped",pg.locator("text=Super <img").count()==1)
