@@ -2,6 +2,7 @@
 // Snow map. Terrain, snow and slope angles are computed on the phone, so saved areas work with no signal.
 import { T, cm, snowShare } from "./core.js";
 import * as Base from "./base.js";
+import * as Gps from "./gps.js";
 import { grid, loadGrid, terrainTile, osmLines, prefs } from "./store.js";
 
 const MODES = {
@@ -11,7 +12,7 @@ const MODES = {
 };
 const C = () => MODES[prefs.perf] || MODES.balanced;
 const SLOPE = [[27, 30, [242, 226, 74]], [30, 35, [245, 166, 35]], [35, 40, [232, 69, 44]], [40, 45, [181, 23, 158]], [45, 91, [61, 14, 107]]];
-let M = null, host = null, spots = [], period = "72h", is3d = false, dark = false, geo = null, selected = null, ver = 0, pins = [], peaks = [], binCache = {}, ready = false, lineId = null;
+let M = null, host = null, spots = [], period = "72h", is3d = false, dark = false, dot = null, follow = false, selected = null, ver = 0, pins = [], peaks = [], binCache = {}, ready = false, lineId = null;
 const on = { snow: true, slope: false, lines: true, aval: true };
 export const layers = on;
 export const getPeriod = () => period;
@@ -163,14 +164,14 @@ export async function openMap(o) {
       line("lift", "l", { "line-color": "#111", "line-width": 1.6 }),
       ...Base.names] },
   });
-  // The buttons are ours (see app.js); this control only does the work. Credits stay on screen in .mcr.
-  geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }); M.addControl(geo, "top-right"); geo.on("geolocate", (e) => host.onHere(e.coords)); geo.on("error", (e) => host.onNoGps(e));
+  Gps.listen({ seen: (m) => { drawMe(); if (follow) toMe(); host.onHere(m); }, fail: (e) => { drawMe(); setFollow(false); host.onNoGps(e); }, turned: aim });
+  M.on("zoom", sizeMe); M.on("dragstart", () => setFollow(false));
   M.on("rotate", () => host.onRotate(M.getBearing()));
   const setup = () => {
     if (ready || !M) return; ready = true; M.addImage("peak", Base.peakIcon(), { pixelRatio: 2 });
     setBase(navigator.onLine === false && prefs.base === "topo" ? "map" : prefs.base, true); // the topo map can't be saved for offline
     Object.keys(on).forEach((k) => setLayer(k, on[k])); set3d(is3d); drawPins();
-    setTheme(dark);
+    setTheme(dark); drawMe(); if (Gps.on()) Gps.start(); else if (prefs.gps !== false && prefs.perf !== "outdoor") Gps.allowed().then((y) => y && M && Gps.start());
     if (host.focus) focus(host.focus, true);
     else { const near = spots.filter((s) => s.p.lat > 49 && s.p.lat < 49.9 && s.p.lon < 20.5 && s.p.lon > 18.5); if (near.length) { const b = new maplibregl.LngLatBounds(); near.forEach((s) => b.extend([s.p.lon, s.p.lat])); M.fitBounds(b, { padding: room(), duration: 0, maxZoom: 10.5 }); } }
     loadGrid(host.focus).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
@@ -199,6 +200,7 @@ function spreadPeaks() {
   // Tell the background map where our pins and names are, so its own names make way.
   const spot = (m, t, a, o, p) => ({ type: "Feature", properties: { t, a, o, p }, geometry: { type: "Point", coordinates: m.getLngLat().toArray() } }), keep = [];
   pins.forEach((m) => { const el = m.getElement(); if (el.style.visibility === "hidden") return; keep.push(spot(m, "o", "center", [0, el.matches(".sel") ? -2.4 : 0], 18)); if (el.lastElementChild.style.display !== "none") keep.push(spot(m, el.lastElementChild.textContent, "top", [0, el.matches(".sel") ? 0.7 : 1.6], 3)); });
+  if (dot) keep.push(spot(dot.top, "o", "center", [0, 0], 18));
   peaks.forEach((m) => { if (m.shown && on.lines) keep.push(spot(m, m.getElement().textContent.slice(2), "left", [1, 0], 3)); });
   const s = ready && M.getSource("keep"); if (s) s.setData({ type: "FeatureCollection", features: keep });
 }
@@ -220,7 +222,28 @@ export async function heightAt(lat, lon) {
   const z = 12, n = 2 ** z, r = lat * Math.PI / 180, fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n, x = Math.floor(fx), y = Math.floor(fy), e = await elevGrid(z, x, y, 256);
   return e[Math.min(255, Math.floor((fy - y) * 256)) * 256 + Math.min(255, Math.floor((fx - x) * 256))];
 }
-export const locate = () => geo && geo.trigger();
+// ---- your position: a blue dot, a ring for how exact it is and a beam for the way you face ----
+function drawMe() {
+  const m = Gps.me;
+  if (!M || !m) { if (dot) { dot.flat.remove(); dot.top.remove(); dot = null; drawPins(); } return; }
+  if (!dot) {
+    const f = document.createElement("div"), b = document.createElement("button"); f.className = "meflat"; f.innerHTML = '<i class="ring"></i><i class="beam"></i>'; b.className = "medot"; b.setAttribute("aria-label", T("You are here. Show the coordinates", "Jesteś tutaj. Pokaż współrzędne")); b.addEventListener("click", (e) => { e.stopPropagation(); host.onMe(); });
+    const at = [m.lon, m.lat]; dot = { flat: new maplibregl.Marker({ element: f, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(at).addTo(M), top: new maplibregl.Marker({ element: b, opacityWhenCovered: "0.9" }).setLngLat(at).addTo(M) };
+    drawPins(); aim();
+  }
+  dot.flat.setLngLat([m.lon, m.lat]); dot.top.setLngLat([m.lon, m.lat]); sizeMe();
+}
+function sizeMe() { if (!dot || !Gps.me) return; const px = Gps.me.acc * 2 / (40075016.686 * Math.cos(Gps.me.lat * Math.PI / 180) / (512 * 2 ** M.getZoom())), r = dot.flat.getElement().firstChild; r.style.width = r.style.height = `${Math.min(px, 3000)}px`; r.hidden = px < 26; }
+function aim() { if (!dot) return; dot.flat.getElement().lastChild.hidden = Gps.heading == null; if (Gps.heading != null) dot.flat.setRotation(Gps.heading); }
+function toMe() { const r = room(); M.easeTo({ center: [Gps.me.lon, Gps.me.lat], zoom: Math.max(13, M.getZoom()), offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: C().fade ? 600 : 0 }); }
+const setFollow = (v) => { if (follow !== v) { follow = v; host.onFollow(v); } };
+export const following = () => follow;
+/** The arrow button: go to where you are and stay with you until the map is dragged. */
+export function locate() { if (!M) return; Gps.start(true); setFollow(true); if (Gps.me) toMe(); }
+/** Shows the dot without moving the map. */
+export function showMe(tapped) { Gps.start(tapped); drawMe(); }
+export function hideMe() { Gps.stop(); setFollow(false); drawMe(); }
+export const me = () => Gps.me;
 export const north = () => M && M.easeTo({ bearing: 0, duration: C().fade ? 300 : 0 });
 let base = prefs.base;
 export const baseNow = () => base;
@@ -228,7 +251,7 @@ export const isOpen = () => !!M;
 export const bearing = () => (M ? M.getBearing() : 0);
 export const resize = () => M && M.resize();
 export function setSpots(s) { spots = s; drawPins(); }
-export function closeMap() { if (M) { M.remove(); M = null; geo = null; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; } }
+export function closeMap() { if (M) { M.remove(); M = null; dot = null; follow = false; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; } }
 export function setBase(b, silent) {
   if (!silent) { prefs.base = b; host.savePrefs(); }
   base = b; if (!M || !ready) return b;
@@ -250,6 +273,7 @@ export const periodSum = sumFor;
 function drawPins() {
   if (!M) return; pins.forEach((m) => m.remove()); pins = [];
   spots.forEach((s) => {
+    if (s.p.id === "here" && dot) return; // the blue dot already marks it, and more exactly
     const b = document.createElement("button"); b.className = `pin ${s.p.kind}${selected === s.p.id ? " sel" : ""}`;
     const v = s.f ? sumFor(s.f) : null, c = document.createElement("span"), t = document.createElement("small"); c.innerHTML = v == null ? "–" : `${v > 0 && v < 1 ? "<1" : Math.round(v)}<i>cm</i>`; t.textContent = s.p.name; b.append(c, t); b.setAttribute("aria-label", `${s.p.name}, ${cm(v)}`);
     if (on.aval && s.danger && s.danger.today) { const d = document.createElement("em"); d.textContent = s.danger.n; d.style.background = s.danger.color; d.style.color = s.danger.fg; c.append(d); }
@@ -261,7 +285,7 @@ function drawPins() {
 }
 export async function focus(p, jump) {
   selected = p ? p.id : null; if (!M || !ready) return; drawPins(); if (!p) return;
-  const r = room(); M.easeTo({ center: [p.lon, p.lat], zoom: Math.max(11.8, M.getZoom()), offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: jump || !C().fade ? 0 : 700 });
+  if (p.id !== "here") setFollow(false); const r = room(), c = p.id === "here" && Gps.me ? Gps.me : p; M.easeTo({ center: [c.lon, c.lat], zoom: Math.max(11.8, M.getZoom()), offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: jump || !C().fade ? 0 : 700 });
   loadGrid(p).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   if (lineId === p.id) return; const o = await osmLines(p.near || p.id); if (!M || selected !== p.id) return;
   lineId = p.id; peaks.forEach((m) => m.remove()); peaks = [];

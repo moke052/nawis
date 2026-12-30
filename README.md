@@ -26,7 +26,7 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 - **Works offline:** save the map with roads, water, forest and names, plus slopes and forecast, within 12 km of a place before you leave.
 - **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.
-- **Your location:** snow and avalanche info where you are, distances and a nearest-first list. Your position stays on your phone, rounded to about 1 km, and is only sent to Open-Meteo if you ask for a forecast there.
+- **Your location:** a live blue dot with the way you face, exact coordinates to read out or send (no signal needed), snow and avalanche info where you are, distances and a nearest-first list. The exact position is never saved. A rounded one (about 1 km) stays on your phone and only goes to Open-Meteo if you ask for a forecast there.
 - **Reports between friends:** send what you found outside as a link in any chat. Nothing is posted publicly.
 - **Polish stations and warnings:** current IMGW readings and official weather warnings.
 
