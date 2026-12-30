@@ -13,7 +13,7 @@ const by = (...stops) => ["interpolate", ["exponential", 1.5], ["zoom"], ...stop
 const poly = ["==", ["geometry-type"], "Polygon"], onLand = ["!=", ["get", "brunnel"], "tunnel"];
 const fill = (id, layer, filter, extra) => ({ id, type: "fill", source: "base", "source-layer": layer, ...(filter && { filter }), ...extra });
 const road = (id, filter, width, extra) => ({ id, type: "line", source: "base", "source-layer": "transportation", filter: ["all", filter, onLand], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-width": width }, ...extra });
-const text = (id, layer, filter, size, font, extra = {}, layout = {}) => ({ id, type: "symbol", source: "base", "source-layer": layer, ...(filter && { filter }), layout: { "text-field": ["get", "name"], "text-font": font, "text-size": size, "text-max-width": 8, "text-padding": 6, ...layout }, paint: { "text-halo-width": 1.4, "text-halo-blur": 0.4 }, ...extra });
+const text = (id, layer, filter, size, font, extra = {}, layout = {}) => ({ id, type: "symbol", source: "base", "source-layer": layer, ...(filter && { filter }), layout: { "text-field": ["get", "name"], "text-font": font, "text-size": size, "text-max-width": 8, "text-padding": 6, ...layout }, paint: { "text-halo-width": 1.3 }, ...extra });
 const MOTOR = cls("motorway", "trunk"), MAJOR = cls("primary", "secondary"), MINOR = cls("tertiary", "minor");
 
 /** Land cover: goes under the terrain shading and the snow. */
@@ -44,7 +44,7 @@ export const lines = [
 export const names = [
   text("b-road-name", "transportation_name", cls("motorway", "trunk", "primary", "secondary", "tertiary", "minor"), 11, R, { minzoom: 13 }, { "symbol-placement": "line", "symbol-spacing": 320 }),
   text("b-lake", "water_name", ["==", ["geometry-type"], "Point"], 12, I, { minzoom: 11 }),
-  text("b-peak", "mountain_peak", ["has", "name"], 11.5, R, { minzoom: 11 }, { "icon-image": "peak", "icon-anchor": "bottom", "text-anchor": "top", "text-offset": [0, 0.15], "symbol-sort-key": ["-", 0, ["coalesce", ["get", "ele"], 0]] }),
+  text("b-peak", "mountain_peak", ["has", "name"], 12, B, { minzoom: 11 }, { "icon-image": "peak", "icon-anchor": "bottom", "text-anchor": "top", "text-offset": [0, 0.15], "symbol-sort-key": ["-", 0, ["coalesce", ["get", "ele"], 0]] }),
   text("b-village", "place", cls("village", "suburb"), by(10, 11, 14, 14), R, { minzoom: 10.5 }),
   text("b-town", "place", cls("town"), by(8, 11.5, 14, 17), R, { minzoom: 7.5 }),
   text("b-city", "place", cls("city"), by(5, 12, 11, 20), B, { maxzoom: 14 }, { "symbol-sort-key": ["coalesce", ["get", "rank"], 20] }),
@@ -54,15 +54,20 @@ export const names = [
 export const ids = [...ground, ...lines, ...names].map((l) => l.id);
 
 // [light, dark]
-const FILL = { "b-home": ["#EDEAE4", "#353A41"], "b-grass": ["#E4EED6", "#2D3834"], "b-park": ["#DDEBCD", "#2B3933"], "b-wood": ["#CFE3BD", "#27372F"], "b-rock": ["#E6E3DC", "#363A40"], "b-ice": ["#EEF6FB", "#44515E"], "b-water": ["#8FCBEE", "#17324C"], "b-house": ["#E0DCD4", "#434952"] };
-const LINE = { "b-river": ["#8FCBEE", "#2A5578"], "b-path": ["#B9AE9C", "#6E7884"], "b-rail": ["#B4B0A9", "#5F6772"], "b-minor2": ["#D3CEC4", "#262B32"], "b-major2": ["#CFC7B6", "#23282F"], "b-motor2": ["#E2B552", "#23282F"], "b-minor": ["#FFFFFF", "#59616C"], "b-major": ["#FFFFFF", "#6B737F"], "b-motor": ["#FFDD8A", "#8C8468"], "b-border": ["#9A8FA6", "#8D93A8"] };
-const TEXT = { "b-road-name": ["#6B665D", "#C3CAD3"], "b-lake": ["#2C6E9B", "#8FC4EA"], "b-peak": ["#5B4A36", "#E5DCCF"], "b-village": ["#4A4D52", "#D5DAE1"], "b-town": ["#2E3136", "#E8ECF1"], "b-city": ["#16181B", "#FFFFFF"], "b-country": ["#4A4D52", "#E8ECF1"] };
-export const LAND = ["#F6F2EA", "#2F353D"];
+const FILL = { "b-home": ["#EDEAE4", "#454C57"], "b-grass": ["#E4EED6", "#38463F"], "b-park": ["#DDEBCD", "#36473E"], "b-wood": ["#CFE3BD", "#30453A"], "b-rock": ["#E6E3DC", "#434852"], "b-ice": ["#EEF6FB", "#44515E"], "b-water": ["#8FCBEE", "#1D5F94"], "b-house": ["#E0DCD4", "#434952"] };
+const LINE = { "b-river": ["#8FCBEE", "#3F83B5"], "b-path": ["#B9AE9C", "#6E7884"], "b-rail": ["#B4B0A9", "#5F6772"], "b-minor2": ["#D3CEC4", "#262B32"], "b-major2": ["#CFC7B6", "#23282F"], "b-motor2": ["#E2B552", "#23282F"], "b-minor": ["#FFFFFF", "#76808D"], "b-major": ["#FFFFFF", "#939DAA"], "b-motor": ["#FFDD8A", "#C9AE6A"], "b-border": ["#9A8FA6", "#8D93A8"] };
+const TEXT = { "b-road-name": ["#6B665D", "#C3CAD3"], "b-lake": ["#2C6E9B", "#8FC4EA"], "b-peak": ["#4A3215", "#F3E9DA"], "b-village": ["#3A3D42", "#E4E8EE"], "b-town": ["#2E3136", "#E8ECF1"], "b-city": ["#16181B", "#FFFFFF"], "b-country": ["#4A4D52", "#E8ECF1"] };
+export const LAND = ["#F6F2EA", "#3A414B"];
 export function paint(M, dark) {
   const i = dark ? 1 : 0, set = (o, k) => Object.entries(o).forEach(([id, c]) => M.setPaintProperty(id, k, c[i]));
   set(FILL, "fill-color"); set(LINE, "line-color"); set(TEXT, "text-color");
   const name = ["coalesce", ["get", T("name:en", "name:pl")], ["get", "name"]], local = ["coalesce", ["get", T("name:latin", "name:pl")], ["get", "name"]];
   Object.keys(TEXT).forEach((id) => { M.setPaintProperty(id, "text-halo-color", dark ? "rgba(20,25,32,.9)" : "rgba(255,255,255,.92)"); M.setLayoutProperty(id, "text-field", id === "b-peak" ? ["case", ["has", "ele"], ["concat", local, "\n", ["to-string", ["get", "ele"]], " m"], local] : id === "b-city" || id === "b-country" ? name : local); });
+}
+/** Leaves out town and summit names that our own pins already show. */
+export function without(M, taken) {
+  const free = ["all", ["!", ["in", ["get", "name"], ["literal", taken]]], ["!", ["in", ["coalesce", ["get", "name:pl"], ""], ["literal", taken]]]];
+  names.filter((l) => TEXT[l.id] && (l["source-layer"] === "place" || l.id === "b-peak")).forEach((l) => M.setFilter(l.id, ["all", l.filter, free]));
 }
 /** A small mountain sign, drawn here so there's no icon file to load. */
 export function peakIcon() {

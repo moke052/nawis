@@ -212,7 +212,7 @@ export function setTheme(v) {
   const turned = dark !== v; dark = v; if (!M || !ready) return; if (turned) refreshSnow(); const p = (l, k, x) => M.setPaintProperty(l, k, x);
   p("bg", "background-color", Base.LAND[v ? 1 : 0]); Base.paint(M, v);
   p("topo", "raster-brightness-max", v ? 0.56 : 1); p("topo", "raster-saturation", v ? -0.92 : -0.3); p("topo", "raster-opacity", v ? 0.72 : 0.72); p("topo", "raster-contrast", v ? 0.1 : 0);
-  p("shade", "hillshade-shadow-color", v ? "#0C1118" : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
+  p("shade", "hillshade-shadow-color", v ? (base === "map" ? "#1A212B" : "#0C1118") : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
   p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111");
 }
 /** Ground height from the terrain tile; works offline in saved areas. */
@@ -234,7 +234,7 @@ export function setBase(b, silent) {
   base = b; if (!M || !ready) return b;
   M.setLayoutProperty("topo", "visibility", b === "topo" ? "visible" : "none");
   Base.ids.forEach((id) => M.setLayoutProperty(id, "visibility", b === "map" ? "visible" : "none"));
-  M.setPaintProperty("shade", "hillshade-exaggeration", { topo: 0.3, map: 0.5 }[b] || 0.7); M.setPaintProperty("snow", "raster-opacity", { topo: 0.8, map: 0.7 }[b] || 0.62); host.onBase(b); return b;
+  M.setPaintProperty("shade", "hillshade-exaggeration", { topo: 0.3, map: 0.5 }[b] || 0.7); M.setPaintProperty("snow", "raster-opacity", { topo: 0.8, map: 0.7 }[b] || 0.62); if (!silent) setTheme(dark); host.onBase(b); return b;
 }
 export function set3d(v) { is3d = prefs.d3 = v; host.savePrefs(); if (!M || !ready) return; const ms = C().fade ? 500 : 0; if (v) { M.setTerrain({ source: "dem", exaggeration: 1.3 }); M.easeTo({ pitch: 55, duration: ms }); } else { M.setTerrain(null); M.easeTo({ pitch: 0, bearing: 0, duration: ms }); } host.on3d(v); }
 export const toggle3d = () => set3d(!is3d);
@@ -256,6 +256,7 @@ function drawPins() {
     b.addEventListener("click", (e) => { e.stopPropagation(); host.onPin(s.p); });
     const m = new maplibregl.Marker({ element: b, anchor: "center", opacityWhenCovered: "0.9" }).setLngLat([s.p.lon, s.p.lat]).addTo(M); m.rank = selected === s.p.id ? 1e6 : s.f ? sumFor(s.f) : -1; pins.push(m);
   });
+  if (ready) Base.without(M, spots.map((s) => s.p.name));
   spreadPeaks();
 }
 export async function focus(p, jump) {
