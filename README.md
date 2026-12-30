@@ -4,14 +4,6 @@
 
 Snow, avalanche and touring conditions for skiers. A web app for iPhone and Android that keeps working without signal.
 
-## Put it online (free, once)
-
-1. On github.com create a **public** repository called `nawis`.
-2. Upload everything in this folder, including the hidden `.github` folder. If the browser skips it, choose **Add file → Create new file**, name it `.github/workflows/update.yml` and paste the contents.
-3. **Settings → Pages → Source: GitHub Actions**.
-4. **Actions → Update Nawis → Run workflow**. The first run takes about 5 minutes.
-5. The app is at `https://YOUR-NAME.github.io/nawis/`. Send that link to friends.
-
 iPhone: open it in Safari, then Share → Add to Home Screen. Android: menu → Install app.
 
 ## Powder and wind alerts (optional)
