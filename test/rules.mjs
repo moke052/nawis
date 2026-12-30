@@ -24,4 +24,12 @@ k = K.snowpack(Array.from({ length: 50 }, (_, i) => day(i, i % 10 < 2 ? { s: 8 }
 assert.equal(K.enteredDanger({ n: 3, day: K.ymd(Date.now()), at: 1 }).n, 3); assert.equal(K.enteredDanger({ n: 3, day: "2020-01-01", at: 1 }), null);
 // Your own position never borrows a neighbour's level.
 const h = K.herePlace(49.27, 19.98, 1012); assert.deepEqual(h.eaws, []); assert.equal(K.service(h).short, "TOPR"); assert.equal(K.service(K.herePlace(52.2, 21, 100)).tel, "112"); assert.equal(K.dangerFor(K.herePlace(47.145, 10.245, 2000), { [K.ymd(Date.now())]: { "AT-07-07": [3, 3, 2] } }), null);
+// Search: country decides the rescue service, even just across the border.
+const G = (name, lat, lon, elev, cc, kind = "touring") => K.foundPlace({ name, region: "", lat, lon, elev, kind, cc });
+assert.equal(K.service(G("Gerlach", 49.1641, 20.134, 2655, "SK")).short, "HZS"); assert.equal(K.service(G("Rysy", 49.17907, 20.08842, 2499, "PL")).short, "TOPR"); assert.equal(K.service(G("Tarnica", 49.07, 22.72, 1346, "PL")).short, "GOPR"); assert.equal(K.service(G("Wildspitze", 46.885, 10.867, 3768, "AT")).tel, "140"); assert.equal(K.service(G("Matterhorn", 45.976, 7.658, 4478, "CH")).tel, "112");
+assert.equal(K.geoKind("PK"), "peak"); assert.equal(K.geoKind("PPLA3"), "town"); assert.equal(K.geoKind("ISL"), null);
+const rows = [["Ski Arena Szrenica", "", "Szklarska Poręba", "PL", 50.8, 15.5, 700, 1300, 9], ["Szczyrk Mountain Resort", "", "Szczyrk", "PL", 49.7, 19, 591, 1207, 11], ["Biały Jar", "", "Karpacz", "PL", 50.7, 15.7, 800, 1100, 4]], hay = K.resortHay(rows), find = (q) => K.findResorts(rows, hay, q).map((r) => r[0]);
+assert.deepEqual(find("szczyrk"), ["Szczyrk Mountain Resort"]); assert.deepEqual(find("PORĘBA szk"), ["Ski Arena Szrenica"]); assert.deepEqual(find("bialy"), ["Biały Jar"]); assert.deepEqual(find("  "), []); assert.deepEqual(find("xyz"), []);
+// A resort shows snow at the bottom, middle and top of its slopes.
+assert.deepEqual(K.readForecast(K.compactForecast(feed({}), 1207), Date.now(), Date.now(), 591).heights.map((x) => x.h), [590, 900, 1210]);
 console.log("rules: all passed");

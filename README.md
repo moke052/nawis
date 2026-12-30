@@ -23,6 +23,7 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 - **Snow map, flat or 3D:** new snow by height, slope angle, pistes, lifts, trails and huts.
 - **Avalanche info for every area:** the official bulletin, mountain rescue numbers and warning signs in the weather, such as which slopes the wind is loading. Where a service hasn't allowed copying, you read its bulletin and tap the level in; it stays on your map until midnight.
 - **Snow gain and snow type:** how much fell and is coming, at three heights, and an estimated picture of the layers with what is on top.
+- **Search that fills itself in:** type a ski resort, peak or town. Resorts and touring peaks are listed apart, and tapping one opens its forecast at the right height: the summit, or the top of the slopes, with the bottom and middle next to it.
 - **Works offline:** save the map with roads, water, forest and names, plus slopes and forecast, within 12 km of a place before you leave.
 - **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.

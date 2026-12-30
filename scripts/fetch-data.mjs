@@ -2,6 +2,7 @@
 // Runs on GitHub every few hours: downloads the weather once and writes small files for everyone.
 // If a source fails, the previous copy (with its original time) is kept, never relabelled as new.
 import { writeFile, mkdir } from "node:fs/promises";
+import { resortRows } from "./resorts.mjs";
 import { PLACES, STATIONS, norm, ymd, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactModelDays, compactGrid, compactRatings, gridKeysFor, gridPoint, GRID_STEP, licensed, readForecast, setLang, dayAlerts, dayName } from "../site/js/core.js";
 
 const OUT = new URL("../site/data/", import.meta.url);
@@ -105,6 +106,16 @@ await step("snow map", async () => {
   grid = { at: now, step: GRID_STEP, pts };
 });
 await writeFile(new URL("grid.json", OUT), JSON.stringify(grid));
+
+// Names and heights of ski resorts for the search, from OpenSkiData (ODbL); refreshed weekly, they allow one download a day.
+let resorts = await previous("resorts.json");
+if (!resorts || !(resorts.rows || []).length || now - resorts.at > 7 * 86400000) await step("ski resorts", async () => {
+  const r = await fetch("https://tiles.openskimap.org/csv/ski_areas.csv", { headers: UA, signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const rows = resortRows(await r.text()); if (rows.length < (process.env.MOCK ? 1 : 2000)) throw new Error(`only ${rows.length} resorts`);
+  resorts = { licence: "ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/", credits: "Data from OpenSkiData / OpenSkiMap.org, © OpenStreetMap contributors (ODbL), Skimap.org, Who's On First, © Mapterhorn", at: now, rows };
+  log(`     ${rows.length} resorts`);
+});
+if (resorts) await writeFile(new URL("resorts.json", OUT), JSON.stringify(resorts));
 
 // Pistes, lifts, trails, peaks and huts from OpenStreetMap; refreshed weekly.
 const round = (v) => Math.round(v * 1e5) / 1e5;

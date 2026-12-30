@@ -20,11 +20,25 @@ export function other(url, body) {
   if (url.includes("interpreter")) { const b = decodeURIComponent(body).match(/\(([\d.]+),([\d.]+),([\d.]+),([\d.]+)\)/).slice(1).map(Number), la = (b[0] + b[2]) / 2, lo = (b[1] + b[3]) / 2, L = (dx, dy) => Array.from({ length: 30 }, (_, k) => ({ lat: la + dy * k / 30 + 0.002 * Math.sin(k), lon: lo + dx * k / 30 })); return { elements: [{ type: "way", tags: { "piste:type": "downhill", "piste:difficulty": "intermediate" }, geometry: L(0.03, 0.02) }, { type: "way", tags: { aerialway: "cable_car" }, geometry: L(-0.03, 0.03) }, { type: "way", geometry: L(0.05, -0.03) }, { type: "node", lat: la + 0.01, lon: lo + 0.01, tags: { natural: "peak", name: "Test Peak <i>", ele: "2155" } }, { type: "node", lat: la - 0.01, lon: lo, tags: { tourism: "alpine_hut", name: "Schronisko" } }] }; }
   return null;
 }
+// A few rows in the format of OpenSkiData's ski_areas.csv, awkward ones included.
+export const SKI = `name,countries,regions,localities,status,has_downhill,has_nordic,downhill_distance_km,nordic_distance_km,vertical_m,min_elevation_m,max_elevation_m,lift_count,surface_lifts_count,run_convention,wikidata_id,websites,openskimap,id,geometry,lat,lng,sources
+Szczyrk Mountain Resort,Poland,Silesian Voivodeship,Szczyrk,operating,yes,no,19,,616,591,1207,11,2,europe,,,x,a1,Polygon,49.688018,19.000586,s
+COS Szczyrk,Poland,Silesian Voivodeship,Szczyrk,operating,yes,no,9,,705,539,1244,9,2,europe,,,x,a2,Polygon,49.69,19.03,s
+Livigno,Italy,Lombardy,Livigno,operating,yes,yes,110,,980,1811,2791,37,5,europe,,,x,a3,Polygon,46.5386,10.1357,s
+Livigno,Italy,Lombardy,Livigno,operating,yes,yes,90,,980,1811,2700,30,5,europe,,,x,a4,Polygon,46.54,10.14,s
+"Zermatt - Breuil-Cervinia, Breuil-Cervinia ""Ski Paradise""","Switzerland;Italy",Valais,"Zermatt;Valtournenche",operating,yes,no,300,,2313,1559,3872,63,9,europe,,,x,a5,Polygon,45.98,7.72,s
+Stary Stok,Poland,,Zakopane,abandoned,yes,no,1,,100,900,1000,1,1,europe,,,x,a6,Polygon,49.29,19.95,s
+Bez Wysokości,Poland,,Zakopane,operating,yes,no,1,,,,,1,1,europe,,,x,a7,Polygon,49.29,19.95,s
+<img src=x onerror=alert(1)>,Slovakia,Prešov,Vysoké Tatry,operating,yes,no,5,,500,900,1400,4,1,europe,,,x,a8,Polygon,49.13,20.2,s
+Trysil,Norway,Innlandet,Trysil,operating,yes,no,70,,700,420,1100,31,20,europe,,,x,a9,Polygon,61.3,12.2,s
+Røldal Skisenter,Norway,Vestland,Røldal,operating,yes,no,20,,500,800,1300,8,6,europe,,,x,b1,Polygon,59.83,6.77,s
+`;
 if (process.env.MOCK) {
   globalThis.ntfy = [];
   globalThis.fetch = async (u, o = {}) => { u = String(u); const ok = (j) => new Response(JSON.stringify(j), { status: 200 });
     if (process.env.LIMIT && u.includes("open-meteo")) return new Response('{"reason":"Daily API request limit exceeded. Please try again tomorrow.","error":true}', { status: 429 });
     if (u.includes("open-meteo")) return ok(meteo(u));
+    if (u.includes("ski_areas.csv")) return new Response(SKI);
     if (u.startsWith("https://ntfy")) { console.log("NTFY", o.body); return ok({}); }
     if (u.includes("site.test")) { const fs = await import("node:fs"); const f = new URL("../site/data/" + u.split("/data/")[1].split("?")[0], import.meta.url); return fs.existsSync(f) ? new Response(fs.readFileSync(f)) : new Response("x", { status: 404 }); }
     const j = other(u, o.body); return j ? ok(j) : new Response("{}", { status: 404 }); };

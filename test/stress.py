@@ -52,15 +52,24 @@ with sync_playwright() as pw:
     try: pg.wait_for_selector("text=Szukam Cię",state="detached",timeout=15000); f=True
     except Exception: f=False
     ok("My location gives up waiting",f); cx.close()
-    cx,pg=new(); pg.goto(U); ready(pg); cx.route("**/geocoding-api**",slow); pg.fill("#q","Livigno"); pg.click("[data-a=geo]")
-    try: pg.wait_for_selector("text=Wyszukiwanie nie powiodło się",timeout=17000); f=True
+    cx,pg=new(); pg.goto(U); ready(pg); cx.route("**/geocoding-api**",slow); pg.fill("#q","Livigno")
+    try: pg.wait_for_selector("text=nie powiodło się",timeout=17000); f=True
     except Exception: f=False
     ok("search gives up waiting",f); cx.close()
-    cx,pg=new(); cx.route("**/geocoding-api**",lambda r:r.fulfill(status=429,json={"error":True,"reason":"Minutely API request limit exceeded"},headers={"Access-Control-Allow-Origin":"*"})); pg.goto(U); ready(pg); pg.fill("#q","Livigno"); pg.click("[data-a=geo]"); pg.wait_for_timeout(800); ok("busy search isn't reported as nothing found",pg.locator("text=Nic nie znaleziono").count()==0); cx.close()
+    cx,pg=new(); cx.route("**/geocoding-api**",lambda r:r.fulfill(status=429,json={"error":True,"reason":"Minutely API request limit exceeded"},headers={"Access-Control-Allow-Origin":"*"})); pg.goto(U); ready(pg); pg.fill("#q","Livigno"); pg.wait_for_timeout(1300); ok("busy search isn't reported as nothing found",pg.locator("text=Nic nie znaleziono").count()==0); cx.close()
     cx,pg=new(geo_at=GPS); gate=[]; cx.route("**/data/latest.json*",lambda r:gate.append(r)); pg.goto(U); pg.wait_for_timeout(2500); pg.click("[data-a=here]"); pg.wait_for_selector(".where"); pg.wait_for_timeout(1500); [r.continue_() for r in gate]; cx.unroute("**/data/latest.json*")
     try: pg.wait_for_selector(".strip",timeout=9000); f=True
     except Exception: f=False
     ok("My location loads even if an update was running",f); cx.close()
+    print("--- search")
+    big={"at":1,"rows":[[f"Resort {i} Górka","","Dolina %d"%(i%300),"PL",45+i%50*.1,6+i%90*.2,500,1000+i%900,5+i%40] for i in range(5000)]+[["Zimowa Polana","","Jurgów","PL",49.38,20.13,705,942,22]]}
+    cx,pg=new(geo_at=GPS); cx.route("**/data/resorts.json*",lambda r:r.fulfill(json=big)); pg.goto(U); ready(pg); pg.click("#q"); pg.wait_for_timeout(1500)
+    t=pg.evaluate("""()=>{const q=document.querySelector('#q');let m=0;for(const w of ['b','bi','bia','bial','bialk','bialka t','resort 49','r','górka dolina']){const t=performance.now();q.value=w;q.dispatchEvent(new Event('input',{bubbles:true}));m=Math.max(m,performance.now()-t)}return m}"""); ok("typing stays quick with 5,000 resorts",t<120,f"{t:.0f} ms at worst")
+    n0=hits.get("geo",0)
+    for i in range(1,12): pg.fill("#q","zakopane!!!!"[:i]); pg.wait_for_timeout(40)
+    pg.wait_for_timeout(1200); ok("fast typing asks the server once or twice, not every letter",hits.get("geo",0)-n0<=2,str(hits.get("geo",0)-n0)); ok("last thing typed wins",pg.locator("#view .row:has-text('Zakopane')").count()>=1)
+    off[0]=True; cx.set_offline(True); pg.fill("#q","zimowa"); pg.wait_for_timeout(900); ok("resort names work with no signal",pg.locator("[data-r]:has-text('Zimowa')").count()==1); pg.click("[data-r]:has-text('Zimowa')"); pg.wait_for_timeout(800); ok("opening one with no signal explains itself",alive(pg) and "Brak ważnej prognozy" in pg.inner_text("#view") and not pg.errs,str(pg.errs[:1])); off[0]=False; cx.set_offline(False); pg.wait_for_selector(".strip",timeout=20000); ok("and fills in when signal returns",True); cx.close()
+    cx,pg=new(); cx.route("**/data/resorts.json*",lambda r:r.fulfill(body="<html>",content_type="text/html")); pg.goto(U); ready(pg); pg.fill("#q","rysy"); pg.wait_for_timeout(1200); ok("peaks still found when the resort list is broken",pg.locator("[data-i]:has-text('2499')").count()==1 and not pg.errs,str(pg.errs[:1])); cx.close()
     print("--- offline areas")
     cx,pg=new(); n=[0]
     def flaky(r):
@@ -106,7 +115,7 @@ with sync_playwright() as pw:
                 elif a<.88: off[0]=not off[0]; cx.set_offline(off[0]); log.append("offline" if off[0] else "online")
                 elif a<.91: w,h=rnd.choice([(393,852),(320,568),(844,390),(1280,800)]); pg.set_viewport_size({"width":w,"height":h}); log.append(f"{w}x{h}")
                 elif a<.94: cx.set_geolocation({"latitude":49+rnd.random(),"longitude":19+rnd.random(),"accuracy":rnd.choice([5,80,2500])}); log.append("moved")
-                elif a<.97 and pg.locator("#q").count() and not pg.locator("dialog[open]").count(): pg.fill("#q",rnd.choice(["","Bab","zzz","<b>","ł","\\"])); log.append("typed")
+                elif a<.97 and pg.locator("#q").count() and not pg.locator("dialog[open]").count(): pg.fill("#q",rnd.choice(["","Bab","zzz","<b>","ł","\\","rysy","livigno","szcz"])); log.append("typed")
                 else: y=rnd.randint(100,500); pg.mouse.move(180,y); pg.mouse.down(); pg.mouse.move(180+rnd.randint(-90,90),max(5,y+rnd.randint(-250,250)),steps=3); pg.mouse.up(); log.append("drag")
                 if i%5==0: pg.wait_for_timeout(rnd.randint(0,150))
                 if pg.errs or not (pg.locator("#head .hd").count()==1 and pg.inner_text("#view").strip()): dead=i; break

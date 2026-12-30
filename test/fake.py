@@ -39,7 +39,11 @@ def ofm(route):
       L("water",F("POLYGON((500 500,1300 700,1000 1300,500 1100,500 500))",**{"class":"lake"})),L("waterway",F("LINESTRING(0 3600,1500 3000,4096 3300)",**{"class":"river","name":"Biala"})),
       L("transportation",F("LINESTRING(0 2700,2900 2700,4096 1900)",**{"class":"primary"}),F("LINESTRING(2900 2700,2900 0)",**{"class":"minor"}),F("LINESTRING(3300 4096,3300 0)",**{"class":"motorway"}),F("LINESTRING(200 0,1400 4096)",**{"class":"path"})),
       L("place",F("POINT(2900 2700)",**{"class":"town","name":"Zakopane","name:pl":"Zakopane"}),F("POINT(1500 3500)",**{"class":"village","name":"Kościelisko"})),L("mountain_peak",F("POINT(1700 1700)",name="Świnica",ele=2301,rank=1))],default_options={"y_coord_down":True}),content_type="application/x-protobuf",headers=H)
-def geo(route): route.fulfill(json={"results":[{"name":"Livigno <x>","admin1":"Lombardy","country":"Italy","latitude":46.538,"longitude":10.135,"elevation":1816}]},headers={"Access-Control-Allow-Origin":"*"})
+PLACES_FOUND=[("Livigno <x>","PPLA3","Lombardy","Włochy","IT",46.538,10.135,1816),("Rysy","MT","Małopolskie","Polska","PL",49.17907,20.08842,2499),("Rysykari","ISL","Turku","Finlandia","FI",60.87,21.26,-9999),("Zakopane","PPLA3","Małopolskie","Polska","PL",49.299,19.9489,838),("Diablak","PK","Małopolskie","Polska","PL",49.57316,19.52961,1725),("Gerlachovský štít","PK","Prešov","Słowacja","SK",49.1641,20.134,2655)]
+def geo(route):
+    if off[0]: return route.abort()
+    import urllib.parse; q=urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query)["name"][0].lower(); hits["geo"]=hits.get("geo",0)+1
+    route.fulfill(json={"results":[dict(name=n,feature_code=f,admin1=a,country=c,country_code=cc,latitude=la,longitude=lo,elevation=e) for n,f,a,c,cc,la,lo,e in PLACES_FOUND if q[:4] in n.lower() or (n=="Diablak" and q.startswith("babia"))]},headers={"Access-Control-Allow-Origin":"*"})
 bad=[]
 def ok(name,c,extra=""):
     if not c: bad.append(name)

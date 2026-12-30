@@ -13,10 +13,13 @@ export const savePrefs = () => put("prefs", prefs);
 
 const raw = get("places", {}), mine = { hidden: Array.isArray(raw.hidden) ? raw.hidden : [], over: kind(raw.over) === "object" ? raw.over : {},
   custom: (Array.isArray(raw.custom) ? raw.custom : []).filter((p) => p && typeof p.id === "string" && num(p.lat) && num(p.lon) && num(p.elev)) };
-export const allPlaces = () => PLACES.filter((p) => !mine.hidden.includes(p.id)).map((p) => ({ ...p, ...(mine.over[p.id] || {}) })).concat(mine.custom);
+export const allPlaces = () => PLACES.filter((p) => !mine.hidden.includes(p.id)).map((p) => ({ ...p, ...(mine.over[p.id] || {}) })).concat(mine.custom, temp && !mine.custom.some((p) => p.id === temp.id) ? temp : []);
+/** A place opened from the search but not added yet. */
+export let temp = null;
+export function setTemp(p) { temp = p && { ...p, temp: true }; }
 export const hiddenPlaces = () => PLACES.filter((p) => mine.hidden.includes(p.id));
 const savePlaces = () => put("places", mine);
-export function addCustom(p) {
+export function addCustom({ temp: _, ...p }) {
   const was = mine.custom.find((x) => x.id === p.id); if (was && (was.lat !== p.lat || was.lon !== p.lon || was.elev !== p.elev)) delete own[p.id]; // moved: the old forecast and snow history belong to the old spot
   mine.custom = mine.custom.filter((x) => x.id !== p.id).concat(p); savePlaces();
 }
@@ -123,6 +126,16 @@ export async function loadGrid(focus) {
   if (grid.at !== seen) { await writeSaved("grid", grid); return true; }
   return false;
 }
+
+/** Names and heights of ski resorts, for the search. About 160 kB, loaded when someone first searches, then kept. */
+export let resorts = { at: 0, rows: [] };
+let resortsP = null;
+export const loadResorts = () => resortsP || (resortsP = (async () => {
+  const fine = (j) => j && Array.isArray(j.rows) && j.rows.length && j.rows.every(Array.isArray), s = await readSaved("resorts"); if (fine(s)) resorts = s;
+  if (!resorts.rows.length || Date.now() - (resorts.got || 0) > 7 * 86400000) try { const j = await getJSON("data/resorts.json", 25000); if (fine(j)) { resorts = { ...j, got: Date.now() }; await writeSaved("resorts", resorts); } } catch {}
+  if (!resorts.rows.length) resortsP = null; // try again next time
+  return resorts.rows.length > 0;
+})());
 
 // ---------- terrain tiles and offline areas ----------
 const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/", TILES = "sc-terrain";

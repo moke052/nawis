@@ -45,6 +45,8 @@ export const STATIONS = [
   { name: "Bielsko Biała", lat: 49.8069, lon: 19.0003, elev: 396 }, { name: "Nowy Sącz", lat: 49.6272, lon: 20.6886, elev: 292 },
 ];
 export const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/[^a-z]/g, "");
+/** Lower case without accents, words kept apart, for searching: "Białka Tatrzańska" → "bialka tatrzanska". */
+export const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/ø/g, "o").replace(/đ|ð/g, "d").replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/ı/g, "i").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 export function km(a, b) {
   const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(x));
@@ -150,10 +152,11 @@ export function compactGrid(j) {
 }
 
 // ---------- reading a forecast ----------
-export function readForecast(c, at, now = Date.now()) {
+/** `base`: bottom of the slopes, if known; then snow is worked out for the bottom, middle and top. */
+export function readForecast(c, at, now = Date.now(), base = null) {
   const nowS = now / 1000, n = c.T.length, days = [];
   let cur = null, next24 = 0, next72 = 0, past72 = 0, last24 = 0, idx = -1, wx = 0, wy = 0, blow = 0, rain24 = 0, warm = null;
-  const heights = [600, 300, 0].map((d) => Math.round((c.e - d) / 50) * 50).filter((h) => h > 0).map((h) => ({ h, next: 0, past: 0 }));
+  const heights = (base != null && base < c.e - 100 ? [base, (base + c.e) / 2, c.e].map((h) => Math.round(h / 10) * 10) : [600, 300, 0].map((d) => Math.round((c.e - d) / 50) * 50)).filter((h) => h > 0).map((h) => ({ h, next: 0, past: 0 }));
   const hours = [];
   for (let i = 0; i < n; i++) {
     const t = c.t0 + i * 3600, dayN = Math.floor((t + c.off) / 86400), hr = ((t + c.off) % 86400) / 3600;
@@ -276,6 +279,24 @@ export function dayAlerts(d) {
   return a;
 }
 
+// ---------- places found by searching ----------
+const COUNTRY = { PL: "PL", SK: "SK", AT: "AT", FR: "FR" }, countryOf = (p) => (p.teryt && p.teryt.length ? "PL" : COUNTRY[((p.eaws || [])[0] || "").slice(0, 2)] || p.cc || null);
+export const country = (cc) => { try { return new Intl.DisplayNames([LANG], { type: "region" }).of(cc); } catch { return cc || ""; } };
+/** GeoNames types: a mountain, pass, valley or hut is touring ground, a town is a town, anything else (islands, stations) is left out. */
+export const geoKind = (code) => (/^(PK|PKS|MT|MTS|PASS|GAP|RDGE|HLL|HLLS|VLC|SPUR|CRQ|CRQS|GLCR|VAL|VALS|UPLD|CLF|SLP|PLAT|HUT|HUTS)$/.test(code || "") ? "peak" : /^PPL/.test(code || "") ? "town" : null);
+/** A place from the search, with its height and, close to a built-in place in the same country, that area's rescue service and warnings. */
+export function foundPlace({ name, region, lat, lon, elev, base, top, kind, cc }) {
+  const near = PLACES.map((p) => ({ p, d: km(p, { lat, lon }) })).filter((x) => countryOf(x.p) === cc).sort((a, b) => a.d - b.d)[0], close = near && near.d <= 25 ? near.p : null;
+  return { id: `c${Math.round(lat * 1000)}_${Math.round(lon * 1000)}${kind === "resort" ? "r" : ""}`, name, region, lat, lon, elev: Math.round(elev), ...(base != null && { base, top }), season: lat < 0 ? ["06-15", "10-05"] : DEFAULT_SEASON, eaws: [], teryt: close ? close.teryt : [], near: close ? close.id : null, cc, kind, group: "custom" };
+}
+/** Resorts whose name or town has every typed word, best match first. Rows as in data/resorts.json: [name, other names, town, country, lat, lon, bottom, top, lifts]. */
+export function findResorts(rows, hay, query, max = 8) {
+  const q = fold(query), words = q.split(" ").filter(Boolean); if (!words.length) return [];
+  const hits = []; hay.forEach((h, i) => { if (words.every((w) => h.includes(" " + w) || w.length > 3 && h.includes(w))) hits.push([h.startsWith(` ${q} |`) ? 0 : h.startsWith(" " + q) ? 1 : h.split(" | ")[0].includes(" " + words[0]) ? 2 : 3, -rows[i][8], i]); });
+  return hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, max).map((x) => rows[x[2]]);
+}
+export const resortHay = (rows) => rows.map((r) => ` ${fold(r[0])} | ${fold(r[1])} | ${fold(r[2])}`);
+
 // ---------- avalanche danger ----------
 /** A forecast for where the phone is. The danger level is never guessed from a neighbouring place; only the rescue service is. */
 export function herePlace(lat, lon, elev) {
@@ -321,6 +342,9 @@ export function service(p) {
   if (id.startsWith("SK")) return { key: id, short: "HZS", name: T("HZS, Slovak mountain rescue", "HZS, słowackie ratownictwo górskie"), tel: "18300", show: "18 300", link: T("HZS bulletin", "Komunikat HZS"), url: T("https://static.laviny.sk/simple/SK_en.html", "https://static.laviny.sk/simple/SK_sk.html") };
   if (id.startsWith("AT")) return { key: id, short: T("Tyrol", "Tyrol"), name: T("Bergrettung, Austrian mountain rescue", "Bergrettung, austriackie ratownictwo górskie"), tel: "140", show: "140", link: T("Tyrol bulletin", "Komunikat Tyrolu"), url: "https://avalanche.report/" };
   if (id.startsWith("FR")) return { key: id, short: "Météo-France", name: T("Emergency number, France", "Numer alarmowy, Francja"), tel: "112", show: "112", link: T("Météo-France bulletin", "Komunikat Météo-France"), url: "https://meteofrance.com/meteo-montagne" };
+  if (p.cc === "PL") return { ...PL, key: own, short: "GOPR", name: T("GOPR, mountain rescue", "GOPR, ratownictwo górskie"), link: T("GOPR bulletin", "Komunikat GOPR"), url: "https://lawiny.gopr.pl/" };
+  if (p.cc === "SK") return { ...service(PLACES.find((x) => x.id === "jasna")), key: own };
+  if (p.cc === "AT") return { ...service(PLACES.find((x) => x.id === "stanton")), key: own, short: "EAWS", link: T("European bulletins", "Komunikaty europejskie"), url: "https://www.avalanches.org/" };
   return { key: own, short: "EAWS", name: T("Emergency number", "Numer alarmowy"), tel: "112", show: "112", link: T("European bulletins", "Komunikaty europejskie"), url: "https://www.avalanches.org/" };
 }
 /** A level the user read in the official bulletin and tapped in. It counts for that day only. */

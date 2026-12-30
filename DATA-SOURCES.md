@@ -15,6 +15,7 @@ Checked 30 December 2026. The GPL-3.0 licence covers this code only. If you reus
 | Trails, pistes, lifts, huts | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL 1.0; the generated `data/osm/*.json` files are under ODbL too |
 | Trail downloads | [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) | Fair use; we send about 17 queries a week |
 | Terrain | [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) | Credits for USGS, Copernicus EU-DEM, DGM Austria, Mapzen |
+| Ski resorts (names, heights) | [OpenSkiData](https://openskidata.org/) by OpenSkiMap.org | ODbL 1.0; our short copy `data/resorts.json` is under ODbL too. Credit OpenStreetMap, Skimap.org, Who's On First and Mapterhorn. At most one automatic download a day; we do one a week |
 | Place search | GeoNames through Open-Meteo | CC BY 4.0 |
 | Not used: Apple Maps | [MapKit JS](https://developer.apple.com/maps/web/) | Needs a paid Apple Developer membership, and its terms don't allow map data to be stored for offline use |
 | Map engine | MapLibre GL JS 4.7.1 | BSD 3-Clause, `site/vendor/maplibre-LICENSE.txt` |
