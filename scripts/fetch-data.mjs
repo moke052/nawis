@@ -2,7 +2,7 @@
 // Runs on GitHub every few hours: downloads the weather once and writes small files for everyone.
 // If a source fails, the previous copy (with its original time) is kept, never relabelled as new.
 import { writeFile, mkdir } from "node:fs/promises";
-import { PLACES, STATIONS, norm, ymd, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactGrid, compactRatings, gridKeysFor, gridPoint, GRID_STEP, licensed, readForecast, setLang, dayAlerts, dayName } from "../site/js/core.js";
+import { PLACES, STATIONS, norm, ymd, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactModelDays, compactGrid, compactRatings, gridKeysFor, gridPoint, GRID_STEP, licensed, readForecast, setLang, dayAlerts, dayName } from "../site/js/core.js";
 
 const OUT = new URL("../site/data/", import.meta.url);
 const SITE = (process.env.SITE_URL || "").replace(/\/?$/, "/");
@@ -46,7 +46,7 @@ await step("history", async () => {
 await sleep(20);
 await step("model comparison", async () => {
   const a = asList(await getJSON(modelsURL(PLACES)), PLACES.length);
-  out.models = Object.fromEntries(a.map((j, i) => [PLACES[i].id, { at: now, ...{ m: compactModels(j, PLACES[i].elev, now / 1000) } }]));
+  out.models = Object.fromEntries(a.map((j, i) => [PLACES[i].id, { at: now, m: compactModels(j, PLACES[i].elev, now / 1000), d: compactModelDays(j, PLACES[i].elev) }]));
 });
 
 // Avalanche bulletins, stored under the day they are valid for.

@@ -116,6 +116,18 @@ export function compactModels(j, elev, now = Date.now() / 1000) {
   return out;
 }
 
+/** Lowest and highest model for each full local day: { day number: [low, high] }. Draws the hatched range in the chart. */
+export function compactModelDays(j, elev) {
+  const h = j.hourly, off = j.utc_offset_seconds || 0, per = {};
+  MODELS.forEach((m) => {
+    const S = h[`snowfall_${m}`], Tm = h[`temperature_2m_${m}`] || [], F = h[`freezing_level_height_${m}`] || []; if (!S) return;
+    const day = {};
+    h.time.forEach((t, i) => { if (S[i] == null) return; const n = Math.floor((t + off) / 86400), fl = freezeOf(F[i], Tm[i], elev), d = (day[n] ||= [0, 0]); d[0] += S[i] * (fl == null ? 1 : snowShare(elev, fl)); d[1]++; });
+    Object.entries(day).forEach(([n, [sum, hours]]) => { if (hours >= 23) (per[n] ||= []).push(sum); });
+  });
+  return Object.fromEntries(Object.entries(per).filter(([, v]) => v.length > 1).map(([n, v]) => [n, [r1(Math.min(...v)), r1(Math.max(...v))]]));
+}
+
 export const GRID_STEP = 0.15;
 /** Forecast points around a place for the snow map. */
 export function gridKeysFor(p, r = 2) {
@@ -186,15 +198,15 @@ export function age(at, now = Date.now()) {
   return { text, level: h < 12 ? "ok" : h < 36 ? "old" : "bad" };
 }
 export function weather(code) {
-  if (code === 0) return ["☀️", T("Clear", "Bezchmurnie")];
-  if (code <= 2) return ["🌤", T("Partly cloudy", "Częściowe zachmurzenie")];
-  if (code === 3) return ["☁️", T("Overcast", "Pochmurno")];
-  if (code <= 48) return ["🌫", T("Fog", "Mgła")];
-  if (code <= 57) return ["🌦", T("Drizzle", "Mżawka")];
-  if (code <= 67) return ["🌧", T("Rain", "Deszcz")];
-  if (code <= 77 || code === 85 || code === 86) return ["🌨", T("Snow", "Śnieg")];
-  if (code <= 82) return ["🌧", T("Showers", "Przelotny deszcz")];
-  return ["⛈", T("Thunderstorm", "Burza")];
+  if (code === 0) return T("Clear", "Bezchmurnie");
+  if (code <= 2) return T("Partly cloudy", "Częściowe zachmurzenie");
+  if (code === 3) return T("Overcast", "Pochmurno");
+  if (code <= 48) return T("Fog", "Mgła");
+  if (code <= 57) return T("Drizzle", "Mżawka");
+  if (code <= 67) return T("Rain", "Deszcz");
+  if (code <= 77 || code === 85 || code === 86) return T("Snow", "Śnieg");
+  if (code <= 82) return T("Showers", "Przelotny deszcz");
+  return T("Thunderstorm", "Burza");
 }
 
 // ---------- status ----------

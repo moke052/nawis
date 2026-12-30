@@ -1,10 +1,10 @@
 // Nawis - Copyright (C) 2026 Nawis contributors. SPDX-License-Identifier: GPL-3.0-or-later
 // Everything kept on the phone: settings, the shared data file and offline areas.
-import { PLACES, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactGrid, gridKeysFor, gridPoint, GRID_STEP } from "./core.js";
+import { PLACES, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactModelDays, compactGrid, gridKeysFor, gridPoint, GRID_STEP } from "./core.js";
 
 const get = (k, d) => { try { const v = localStorage.getItem("sc." + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const put = (k, v) => { try { localStorage.setItem("sc." + k, JSON.stringify(v)); return true; } catch { return false; } };
-export const prefs = Object.assign({ lang: (navigator.language || "").startsWith("pl") ? "pl" : "en", sun: false, perf: "balanced", kind: "resort", sort: "5d", base: "topo" }, get("prefs", {}));
+export const prefs = Object.assign({ lang: (navigator.language || "").startsWith("pl") ? "pl" : "en", sun: false, perf: "balanced", kind: "resort", sort: "5d", base: "topo", d3: false }, get("prefs", {}));
 if (!["topo", "relief"].includes(prefs.base)) prefs.base = "topo";
 export const savePrefs = () => put("prefs", prefs);
 
@@ -34,7 +34,9 @@ let own = {}; // forecasts this phone downloaded itself: { id: { spot, hist, mod
 const OLD = 12 * 3600000;
 export const spotOf = (id) => { const a = shared.spots[id], b = own[id] && own[id].spot; return a && b ? (b.at > a.at ? b : a) : a || b || null; };
 export const histOf = (id) => (own[id] && own[id].hist) || shared.hist[id] || null;
-export const modelsOf = (id) => { const a = shared.models[id], b = own[id] && own[id].models; const m = a && b ? (b.at > a.at ? b : a) : a || b; return m && Date.now() - m.at < 24 * 3600000 ? m.m : null; };
+const modelEntry = (id) => { const a = shared.models[id], b = own[id] && own[id].models; const m = a && b ? (b.at > a.at ? b : a) : a || b; return m && Date.now() - m.at < 24 * 3600000 ? m : null; };
+export const modelsOf = (id) => (modelEntry(id) || {}).m || null;
+export const rangesOf = (id) => (modelEntry(id) || {}).d || {};
 
 export async function loadSaved() {
   const [s, o, g] = await Promise.all([readSaved("latest"), readSaved("own"), readSaved("grid")]);
@@ -60,7 +62,7 @@ export async function refresh(places, force) {
       const extra = need.filter((p) => !shared.hist[p.id] && !(own[p.id].hist && now - own[p.id].hat < 86400000));
       if (extra.length) {
         const [h, m] = await Promise.all([getJSON(historyURL(extra), 25000), getJSON(modelsURL(extra), 25000)].map((x) => x.then(list, () => null)));
-        extra.forEach((p, i) => { if (h) { own[p.id].hist = compactHistory(h[i]); own[p.id].hat = now; } if (m) own[p.id].models = { at: now, m: compactModels(m[i], p.elev) }; });
+        extra.forEach((p, i) => { if (h) { own[p.id].hist = compactHistory(h[i]); own[p.id].hat = now; } if (m) own[p.id].models = { at: now, m: compactModels(m[i], p.elev), d: compactModelDays(m[i], p.elev) }; });
       }
     } catch (e) {
       if (/limit/i.test(e.message)) put("pause", Date.now() + (/minut/i.test(e.message) ? 65000 : 3600000));
