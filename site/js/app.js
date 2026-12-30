@@ -10,7 +10,7 @@ let tab = "list", detail = null, scroll = 0, places = [], cache = {}, busy = fal
 // ---------- data for one place ----------
 function info(p) {
   if (cache[p.id]) return cache[p.id];
-  const s = S.spotOf(p.id), f = s && s.e === Math.round(p.elev) ? K.readForecast(s, s.at) : null, danger = K.dangerFor(p, S.shared.eaws) || K.enteredDanger(S.levels[K.service(p).key]);
+  const s = S.spotOf(p.id), f = K.goodSpot(s) && s.e === Math.round(p.elev) ? K.readForecast(s, s.at) : null, danger = K.dangerFor(p, S.shared.eaws) || K.enteredDanger(S.levels[K.service(p).key]);
   return (cache[p.id] = { p, f, danger, expired: !!s && !f, ready: f && K.readyToSki(p, f), tour: f && K.freetouring(p, f, danger) });
 }
 const oldest = () => { const a = places.map((p) => S.spotOf(p.id)).filter(Boolean).map((s) => s.at); return a.length ? Math.min(...a) : null; };
@@ -64,7 +64,7 @@ function imgwHTML(p) {
 }
 function hourlyHTML(f) {
   const lab = `<div class="hl"><span>&nbsp;</span><span>&nbsp;</span><span>${T("Snow cm", "Śnieg cm")}</span><span>Temp.</span><span>${T("Gusts", "Porywy")}</span><span>${T("Snow from", "Śnieg od")}</span></div>`;
-  return `<div class="card"><div class="hourly">${lab}${f.hours.map((h, i) => `<div class="${h.hr === 0 ? "nd" : ""}"><span class="muted">${i === 0 ? T("now", "teraz") : h.hr === 0 ? K.dayName(h) + " 0" : h.hr}</span><span title="${K.weather(h.code)}">${wx(h.code)}</span><span class="sn">${h.snow >= 0.1 ? h.snow.toFixed(1) : "–"}</span><span>${deg(h.temp)}</span><span class="${h.gust >= 60 ? "w" : ""}">${h.gust}</span><span class="muted">${h.snowLevel == null ? "–" : h.snowLevel}</span></div>`).join("")}</div></div>`;
+  return `<div class="card"><div class="hourly">${lab}<div class="hs">${f.hours.map((h, i) => `<div class="${h.hr === 0 ? "nd" : ""}"><span class="muted">${i === 0 ? T("now", "teraz") : h.hr === 0 ? K.dayName(h) + " 0" : h.hr}</span><span title="${K.weather(h.code)}">${wx(h.code)}</span><span class="sn">${h.snow >= 0.1 ? h.snow.toFixed(1) : "–"}</span><span>${deg(h.temp)}</span><span class="${h.gust >= 60 ? "w" : ""}">${h.gust}</span><span class="muted">${h.snowLevel == null ? "–" : h.snowLevel}</span></div>`).join("")}</div></div></div>`;
 }
 function signsHTML(p, f) {
   const a = K.signs(f, K.snowpack(S.histOf(p.id), f.depth));
@@ -78,7 +78,7 @@ function gainHTML(f) {
   const plus = (v) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} cm`), top = Math.max(10, ...f.heights.map((x) => Math.max(x.next, x.past)));
   const kv = (a) => `<dl class="kv">${a.map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
   return `<h2>${T("Snow gain", "Przyrost śniegu")}</h2><div class="card">${kv([[T("Last 24 h", "Ostatnie 24 h"), cm(f.last24)], [T("Last 72 h", "Ostatnie 72 h"), cm(f.past72)], [T("Last 5 days", "Ostatnie 5 dni"), cm(f.prev5Sum)], [T("Next 24 h", "Następne 24 h"), cm(f.next24)], [T("Next 72 h", "Następne 72 h"), cm(f.next72)], [T("Next 5 days", "Następne 5 dni"), cm(f.next5)], [T("On the ground", "Pokrywa"), cm(f.depth)], [T("Change, 72 h", "Zmiana, 72 h"), plus(f.depth72)], [T("Days 6–10", "Dni 6–10"), cm(f.next6_10)]])}</div>
-  <div class="card"><h3>${T("New snow by height", "Nowy śnieg wg wysokości")}</h3><div class="ht"><span></span><span class="sub">${T("Last 72 h", "Ostatnie 72 h")}</span><span class="sub">${T("Next 72 h", "Następne 72 h")}</span>${f.heights.slice().reverse().map((x) => `<b>${x.h} m</b>${[["past", x.past], ["next", x.next]].map(([c, v]) => `<span class="hb ${c}"><i style="width:${Math.max(v >= 0.5 ? 4 : 0, v / top * 50)}%"></i>${cm(v)}</span>`).join("")}`).join("")}</div><p class="small muted">${T("Fallen snow settles, so the ground gains less than the sum.", "Śnieg osiada, więc pokrywa rośnie mniej niż suma opadów.")}</p></div>`;
+  ${f.heights.length ? `<div class="card"><h3>${T("New snow by height", "Nowy śnieg wg wysokości")}</h3><div class="ht"><span></span><span class="sub">${T("Last 72&nbsp;h", "Ostatnie 72&nbsp;h")}</span><span class="sub">${T("Next 72&nbsp;h", "Następne 72&nbsp;h")}</span>${f.heights.slice().reverse().map((x) => `<b>${x.h} m</b>${[["past", x.past], ["next", x.next]].map(([c, v]) => `<span class="hb ${c}"><i style="width:${Math.max(v >= 0.5 ? 4 : 0, v / top * 50)}%"></i>${cm(v)}</span>`).join("")}`).join("")}</div><p class="small muted">${T("Fallen snow settles, so the ground gains less than the sum.", "Śnieg osiada, więc pokrywa rośnie mniej niż suma opadów.")}</p></div>` : ""}`;
 }
 const surface = (p, f) => { const k = K.snowpack(S.histOf(p.id), f.depth); return k && k.layers[0] || null; };
 function packHTML(p, f) {
@@ -88,7 +88,7 @@ function packHTML(p, f) {
 // ---------- friend reports ----------
 const SURF = { powder: ["Powder", "Puch"], packed: ["Wind-packed", "Zbity przez wiatr"], crust: ["Crust", "Szreń"], wet: ["Wet", "Mokry"], ice: ["Icy", "Lód"], groomed: ["Groomed", "Wyratrakowane"], thin: ["Thin, rocks", "Cienko, kamienie"] };
 const RATE = [["Not worth it", "Nie warto"], ["OK", "W porządku"], ["Great", "Super"]];
-const cleanReport = (r) => { if (!r || !K.PLACES.some((p) => p.id === r.p) || !SURF[r.s] || !RATE[r.q] || !(r.t <= Date.now() + 600000 && r.t > Date.now() - 3 * 86400000)) return null; return { p: r.p, s: r.s, q: r.q, t: +r.t, n: String(r.n || "").slice(0, 140), w: String(r.w || "").slice(0, 24) }; };
+const cleanReport = (r) => { if (!r || typeof r !== "object" || !K.PLACES.some((p) => p.id === r.p) || !Object.hasOwn(SURF, String(r.s)) || ![0, 1, 2].includes(r.q) || typeof r.t !== "number" || !(r.t <= Date.now() + 600000 && r.t > Date.now() - 3 * 86400000)) return null; return { p: r.p, s: r.s, q: r.q, t: +r.t, n: line(r.n, 140), w: line(r.w, 24) }; }, line = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
 const enc = (r) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(r)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const dec = (s) => { try { return cleanReport(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))))); } catch { return null; } };
 const reportsFor = (id) => S.reports.filter((r) => r.p === id && Date.now() - r.t < 3 * 86400000).sort((a, b) => b.t - a.t);
@@ -123,11 +123,11 @@ function searchHTML() {
     + `<h2>${T("Everywhere", "Wszędzie")}</h2><div class="card">${!found || found.q !== query ? `<button class="row" data-a="geo"><span class="bd find">${ic("search")}</span><span class="gr"><b>${T("Search towns and peaks", "Szukaj miejscowości i szczytów")}</b><br><span class="sub">${T(`for “${esc(query)}”, needs a connection`, `dla „${esc(query)}”, wymaga połączenia`)}</span></span></button>`
       : found.error ? `<p>${T("Search failed. Check your connection.", "Wyszukiwanie nie powiodło się. Sprawdź połączenie.")}</p>` : !found.a ? `<p class="muted">${T("Searching…", "Szukam…")}</p>` : found.a.length ? found.a.map((x, n) => `<button class="row" data-i="${n}"><span class="bd find">${ic("plus")}</span><span class="gr"><b>${esc(x.name)}</b><br><span class="sub">${esc([x.admin1, x.country].filter(Boolean).join(", "))}, ${Math.round(x.elevation || 0)} m</span></span></button>`).join("") : `<p>${T("Nothing found. Try the nearest town.", "Nic nie znaleziono. Spróbuj najbliższej miejscowości.")}</p>`}</div>`;
 }
-const packRow = (p) => { const k = S.packs[p.id]; if (packing && packing.id === p.id) return `<p>${T("Saving the map…", "Zapisuję mapę…")}</p><progress max="1" value="${packing.v}"></progress>`; return k ? `<p class="ok">${ic("check")}${T("Saved", "Zapisane")} ${K.age(k.at).text} (${T((k.bytes / 1e6).toFixed(1), (k.bytes / 1e6).toFixed(1).replace(".", ","))} MB)${k.lines ? "" : `. ${T("Trails weren't available.", "Szlaki były niedostępne.")}`}${k.base ? "" : ` ${T("The background map is missing, so tap Update.", "Brakuje podkładu mapy, stuknij Aktualizuj.")}`}${k.snow ? "" : ` ${T("Snow layer wasn't available.", "Warstwa śniegu była niedostępna.")}`}</p><div class="two"><button class="btn" data-pack="${p.id}">${T("Update", "Aktualizuj")}</button><button class="btn red" data-unpack="${p.id}">${T("Delete", "Usuń")}</button></div>` : `<p class="small muted">${T("Saves the map, slopes and forecast within 12 km. Do it on Wi-Fi before you leave.", "Zapisuje mapę, nachylenia i prognozę w promieniu 12 km. Zrób to na Wi-Fi przed wyjazdem.")}</p><button class="btn main" data-pack="${p.id}">${ic("save")}${T("Save for offline", "Zapisz offline")}</button>`; };
+const packRow = (p) => { const k = S.packOf(p); if (packing && packing.id === p.id) return `<p>${T("Saving the map…", "Zapisuję mapę…")}</p><progress max="1" value="${packing.v}"></progress>`; return k ? `<p class="ok">${ic("check")}${T("Saved", "Zapisane")} ${K.age(k.at).text} (${T((k.bytes / 1e6).toFixed(1), (k.bytes / 1e6).toFixed(1).replace(".", ","))} MB)${k.lines ? "" : `. ${T("Trails weren't available.", "Szlaki były niedostępne.")}`}${k.base ? "" : ` ${T("The background map is missing, so tap Update.", "Brakuje podkładu mapy, stuknij Aktualizuj.")}`}${k.snow ? "" : ` ${T("Snow layer wasn't available.", "Warstwa śniegu była niedostępna.")}`}</p><div class="two"><button class="btn" data-pack="${p.id}">${T("Update", "Aktualizuj")}</button><button class="btn red" data-unpack="${p.id}">${T("Delete", "Usuń")}</button></div>` : `<p class="small muted">${T("Saves the map, slopes and forecast within 12 km. Do it on Wi-Fi before you leave.", "Zapisuje mapę, nachylenia i prognozę w promieniu 12 km. Zrób to na Wi-Fi przed wyjazdem.")}</p><button class="btn main" data-pack="${p.id}">${ic("save")}${T("Save for offline", "Zapisz offline")}</button>`; };
 function detailHTML(p) {
-  const i = info(p), f = i.f, sv = K.service(p), rep = K.PLACES.some((x) => x.id === p.id), rs = reportsFor(p.id), saved = S.packs[p.id];
+  const i = info(p), f = i.f, sv = K.service(p), rep = K.PLACES.some((x) => x.id === p.id), rs = reportsFor(p.id), saved = S.packOf(p);
   const act = (attr, icon, label, main) => `<button class="act${main ? " main" : ""}" ${attr}>${ic(icon)}${label}</button>`;
-  const h = title(esc(p.name), `<p class="where">${esc(K.pick(p.region))}, ${Math.round(p.elev)}&nbsp;m${S.here && p.id !== "here" ? T(`, ${Math.round(away(p))} km from you`, `, ${Math.round(away(p))} km od Ciebie`) : ""}</p>${ageHTML((S.spotOf(p.id) || {}).at || null)}`, shut())
+  const h = title(esc(p.name), `<p class="where">${esc(K.pick(p.region))}, ${Math.round(p.elev)}&nbsp;m${S.here && p.id !== "here" ? T(`, ${Math.round(away(p))} km away`, `, ${Math.round(away(p))} km stąd`) : ""}</p>${ageHTML((S.spotOf(p.id) || {}).at || null)}`, shut())
     + `<div class="acts">${act(`data-pack="${p.id}"`, saved ? "check" : "save", saved ? T("Saved", "Zapisane") : T("Offline", "Offline"), true)}<a class="act" href="${sv.url}" target="_blank" rel="noopener" title="${esc(sv.link)}">${ic("warn")}${T("Avalanches", "Lawiny")}</a>${rep ? act(`data-rep="${p.id}"`, "note", T("Report", "Relacja")) : ""}${act(`data-map="${p.id}"`, "map", T("Map", "Mapa"))}</div>`;
   if (!f) return h + `<div class="card">${T("No valid forecast. Connect to update.", "Brak ważnej prognozy. Połącz się, aby odświeżyć.")}</div><h2>${T("Avalanche danger", "Zagrożenie lawinowe")}</h2><div class="card">${dangerHTML(p, i.danger)}</div>${rescueHTML(p)}`;
   return h + `<dl class="strip">${[[T("Now", "Teraz"), `${wx(f.now.code)}${deg(f.now.temp)}`], [T("5 days", "5 dni"), cm(f.next5)], [T("Gusts, 12 h", "Porywy, 12 h"), `${maxGust(f)} km/h`], [T("0° level", "Poziom 0°"), f.now.freeze == null ? "—" : `${f.now.freeze} m`]].map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join("")}</dl>
@@ -199,7 +199,7 @@ async function startMap(ask) {
   if (mapWanted && X.isOpen()) return; if (!ask && !mapWanted && thrifty()) return;
   mapWanted = true; mapFailed = false; mapUI();
   try {
-    await X.openMap({ onHere: (m) => { const was = S.here, r = (v) => Math.round(v * 100) / 100, moved = !was || was.lat !== r(m.lat) || was.lon !== r(m.lon); if (!moved && Date.now() - was.at < 300000) return; S.setHere(m.lat, m.lon); if (moved && !query) render(true); }, onNoGps: noGps, onMe: meDialog, onFollow: (v) => { const e = $(".ctl [data-a=locate]"); if (e) e.classList.toggle("on", v); }, spots: places.filter((p) => p.id !== "here" || detail === "here").map(info), focus: places.find((p) => p.id === detail) || null, dark: dark(), savePrefs: S.savePrefs, onGrid: mapStatus, onRotate: turn, onBase: () => mapUI(),
+    await X.openMap({ onHere: (m) => { const was = S.here, moved = !was || K.km(was, m) > 1.5; if (!moved && Date.now() - was.at < 300000) return; S.setHere(m.lat, m.lon); if (moved && !query && !dlg.open) render(true); }, onNoGps: noGps, onMe: meDialog, onFollow: (v) => { const e = $(".ctl [data-a=locate]"); if (e) e.classList.toggle("on", v); }, spots: places.filter((p) => p.id !== "here" || detail === "here").map(info), focus: places.find((p) => p.id === detail) || null, dark: dark(), savePrefs: S.savePrefs, onGrid: mapStatus, onRotate: turn, onBase: () => mapUI(),
       pad: () => (side.matches ? { left: sheet.offsetWidth + 16, bottom: 0 } : { left: 0, bottom: height(snap) + 8 }),
       onPin: (p) => openPlace(p.id), onEmpty: () => { if (!side.matches && snap !== "peek") setSnap("peek"); },
       on3d: (v) => { const e = $("#m3"); if (e) e.classList.toggle("on", v); } });
@@ -207,12 +207,15 @@ async function startMap(ask) {
 }
 const noGps = (e) => toast(e && e.code === 1 ? T("Location is off for Nawis. Allow it in your phone's or browser's settings.", "Lokalizacja jest wyłączona dla Nawis. Włącz ją w ustawieniach telefonu lub przeglądarki.") : T("No position found. Try again under open sky.", "Nie znaleziono pozycji. Spróbuj pod gołym niebem."));
 const whereAmI = () => new Promise((ok, no) => (navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok(p.coords), no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }) : no({ code: 2 })));
+const within = (ms, p) => Promise.race([p.catch(() => null), new Promise((ok) => setTimeout(ok, ms, null))]);
 /** Exact coordinates, for a rescue call or a friend. Works with no signal. */
 const meLine = (m, h) => `${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}${h == null ? "" : ` (${Math.round(h)} m)`}`;
 let myHeight = null;
 async function meDialog() {
-  const m = X.me(); if (!m) return; let h = null; try { h = await X.heightAt(m.lat, m.lon); } catch {} if (h == null) h = m.alt; myHeight = h;
-  openDlg(`${closeBtn()}<h1>${T("You are here", "Jesteś tutaj")}</h1><p class="coord">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><p class="sub">${h == null ? "" : `${Math.round(h)} m, `}${T("exact to about", "dokładność ok.")} ${Math.max(1, Math.round(m.acc))} m, ${K.age(m.at).text}</p><button class="btn main" data-a="sendme">${ic("note")}${T("Send or copy", "Wyślij lub skopiuj")}</button>${rescueHTML(K.herePlace(m.lat, m.lon, h || 0))}<p class="small muted">${T("Read the coordinates out if you call for rescue.", "Podaj współrzędne, gdy wzywasz pomoc.")}</p>`, "low");
+  const m = X.me(); if (!m) return; myHeight = m.alt == null ? null : m.alt;
+  const show = (h) => openDlg(`${closeBtn()}<h1>${T("You are here", "Jesteś tutaj")}</h1><p class="coord">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><p class="sub">${h == null ? "" : `${Math.round(h)} m, `}${T("exact to about", "dokładność ok.")} ${Math.max(1, Math.round(m.acc))} m, ${K.age(m.at).text}</p><button class="btn main" data-a="sendme">${ic("note")}${T("Send or copy", "Wyślij lub skopiuj")}</button>${rescueHTML(K.herePlace(m.lat, m.lon, h || 0))}<p class="small muted">${T("Read the coordinates out if you call for rescue.", "Podaj współrzędne, gdy wzywasz pomoc.")}</p>`, "low");
+  // The coordinates come first; the height may need the network, so it is filled in when it arrives.
+  show(myHeight); const h = await within(5000, X.heightAt(m.lat, m.lon)); if (h != null && $("#dlg .coord")) { myHeight = h; if (dlg.open) show(h); }
 }
 async function sendMe() {
   const m = X.me(); if (!m) return; const q = `${m.lat.toFixed(5)}`, w = `${m.lon.toFixed(5)}`, text = `${T("I'm here", "Jestem tutaj")}: ${meLine(m, myHeight)}, ${new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. https://www.openstreetmap.org/?mlat=${q}&mlon=${w}#map=16/${q}/${w}`;
@@ -224,7 +227,7 @@ async function findMe(forecast) {
   try {
     const c = await whereAmI(); S.setHere(c.latitude, c.longitude); P.gps = true; S.savePrefs(); X.showMe(true);
     if (forecast) {
-      let h = null; try { h = await X.heightAt(c.latitude, c.longitude); } catch {} if (h == null) h = c.altitude; if (h == null) { finding = false; render(true); return toast(T("Your height isn't known here without a connection.", "Bez połączenia nie znam wysokości w tym miejscu.")); }
+      let h = await within(8000, X.heightAt(c.latitude, c.longitude)); if (h == null) h = c.altitude; if (h == null) { finding = false; render(true); return toast(T("Your height isn't known here without a connection.", "Bez połączenia nie znam wysokości w tym miejscu.")); }
       S.addCustom(K.herePlace(c.latitude, c.longitude, h)); finding = false; render(true); openPlace("here"); update();
     }
   } catch (e) { noGps(e); } finally { finding = false; render(true); }
@@ -249,28 +252,32 @@ addEventListener("resize", () => { put(height(snap)); X.resize(); });
 function render(keep) {
   K.setLang(P.lang); root.lang = P.lang; root.classList.toggle("sun", P.sun); document.body.classList.toggle("outdoor", P.perf === "outdoor");
   root.classList.toggle("glass", !P.sun && P.perf !== "outdoor" && !matchMedia("(prefers-reduced-transparency:reduce)").matches);
-  places = S.allPlaces(); cache = {}; places.forEach((p) => { if (p.id === "here") { p.name = T("My location", "Moja lokalizacja"); p.region = p.near ? T(`Near ${K.PLACES.find((x) => x.id === p.near).name}`, `Okolice: ${K.PLACES.find((x) => x.id === p.near).name}`) : `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; } });
+  places = S.allPlaces(); cache = {}; places.forEach((p) => { if (p.id === "here") { p.name = T("My location", "Moja lokalizacja"); const by = K.PLACES.find((x) => x.id === p.near); p.region = by ? T(`Near ${by.name}`, `Okolice: ${by.name}`) : `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; } });
   const y = view.scrollTop, dp = detail && places.find((p) => p.id === detail);
   const typing = document.activeElement && document.activeElement.id === "q";
-  view.innerHTML = dp ? detailHTML(dp) : tab === "more" ? moreHTML() : query.trim() ? searchHTML() : tab === "outlook" ? outlookHTML() : listHTML();
+  const hs = keep && view.querySelector(".hs"), hx = hs ? hs.scrollLeft : 0;
+  try { view.innerHTML = dp ? detailHTML(dp) : tab === "more" ? moreHTML() : query.trim() ? searchHTML() : tab === "outlook" ? outlookHTML() : listHTML(); }
+  catch (e) { console.error(e); view.innerHTML = title("Nawis", "", "") + `<div class="card"><p>${T("The saved data can't be shown. Your places and offline maps stay.", "Nie da się pokazać zapisanych danych. Miejsca i mapy offline zostaną.")}</p><button class="btn main" data-a="reset">${T("Download the forecast again", "Pobierz prognozę ponownie")}</button></div>`; }
+  if (hx && view.querySelector(".hs")) view.querySelector(".hs").scrollLeft = hx;
   const hd = view.querySelector(".hd"); if (typing && hd.matches(".find")) hd.remove(); else $("#head").replaceChildren(hd); // stays put, so nothing scrolls behind it
   mapUI(); X.setTheme(dark()); X.setSpots(places.filter((p) => p.id !== "here" || detail === "here").map(info));
   view.scrollTop = keep ? y : 0;
 }
 async function update(force) {
-  if (busy) return; busy = true; render(true); let r;
+  if (busy) { again = true; return; } busy = true; render(true); let r;
   try { r = await S.refresh(S.allPlaces(), force); failed = !r.ok; } catch (e) { r = { error: e }; failed = true; } finally { busy = false; }
   if (force) toast(r.error ? (/limit/i.test(r.error.message) ? T("The weather service is busy. Showing the saved forecast.", "Serwis pogodowy jest zajęty. Pokazuję zapisaną prognozę.") : T("No connection. Showing the saved forecast.", "Brak połączenia. Pokazuję zapisaną prognozę.")) : T("Up to date", "Aktualne"));
-  render(true);
+  render(true); if (again) { again = false; update(); } // something was added meanwhile
 }
-const dlg = $("#dlg"), openDlg = (h, cls = "") => { dlg.className = cls; dlg.innerHTML = h; dlg.showModal(); }, closeBtn = () => shut('data-a="close"');
+let again = false;
+const dlg = $("#dlg"), openDlg = (h, cls = "") => { dlg.className = cls; dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); }, closeBtn = () => shut('data-a="close"');
 // ---------- search ----------
 document.addEventListener("input", (e) => { if (e.target.id !== "q") return; query = e.target.value; render(); });
 document.addEventListener("focusin", (e) => { if (e.target.id === "q" && !side.matches && snap !== "full") { listSnap = snap; setSnap("full"); } });
 document.addEventListener("keydown", (e) => { if (e.target.id === "q" && e.key === "Enter") { e.preventDefault(); e.target.blur(); if (query.trim()) geoSearch(); } });
 async function geoSearch() {
   const q = query; if (q.trim().length < 2) return; found = { q }; render(true);
-  try { const r = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q.trim())}&count=8&language=${P.lang}&format=json`)).json(); found = { q, a: r.results || [] }; } catch { found = { q, error: true }; }
+  try { const r = await S.getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q.trim())}&count=8&language=${P.lang}&format=json`, 12000); found = { q, a: r.results || [] }; } catch { found = { q, error: true }; }
   if (query === q) render(true);
 }
 function addDialog(x) {
@@ -300,7 +307,7 @@ document.addEventListener("click", async (e) => {
   else if (d.set) { const [k, v] = d.set.split(":"); P[k] = v; if (k === "kind") tab = "list"; S.savePrefs(); if (k === "perf") { X.closeMap(); if (mapWanted) startMap(true); } if (k === "sort") { dlg.close(); if (v === "near" && !S.here) findMe(); } render(k !== "kind" && k !== "sort"); }
   else if (d.lv) { const [id, n] = d.lv.split(":"); S.setLevel(K.service(find(id)).key, +n, K.ymd(Date.now())); render(true); }
   else if (d.st) { const [id, v] = d.st.split(":"); S.setStatus(id, v); render(true); }
-  else if (d.hide) { if (b.dataset.sure) { S.hidePlace(d.hide); detail = null; X.focus(null); render(); } else { b.dataset.sure = 1; b.textContent = T("Tap again to remove", "Stuknij ponownie, aby usunąć"); } }
+  else if (d.hide) { if (b.dataset.sure) { S.hidePlace(d.hide); history.back(); } else { b.dataset.sure = 1; b.textContent = T("Tap again to remove", "Stuknij ponownie, aby usunąć"); } }
   else if (d.un) { S.unhide(d.un); render(true); update(); }
   else if (d.rep) reportDialog(find(d.rep));
   else if (d.map) { setSnap("half"); await startMap(true); X.focus(find(d.map)); view.scrollTop = 0; }
@@ -308,9 +315,9 @@ document.addEventListener("click", async (e) => {
     if (packing) return; const p = find(d.pack); if (navigator.onLine === false) return toast(T("Connect to save this area.", "Połącz się, aby zapisać ten obszar."));
     packing = { id: p.id, v: 0 }; const draw = () => { const x = $("#pack"); if (x && detail === p.id) x.innerHTML = packRow(p); }; draw(); if (b.matches(".act")) $("#pack").scrollIntoView({ block: "center", behavior: "smooth" });
     let r; try { r = await S.savePack(p, (v) => { packing.v = v; const g = $("#pack progress"); if (g) g.value = v; }); } catch { r = { failed: 1 }; } packing = null; render(true);
-    toast(r.ok ? T("Saved. This area now works without signal.", "Zapisane. Ten obszar działa bez zasięgu.") : T("Some of the map didn't download. Try again.", "Część mapy się nie pobrała. Spróbuj ponownie."));
+    toast(r.ok ? T("Saved. This area now works without signal.", "Zapisane. Ten obszar działa bez zasięgu.") : r.full ? T("No space left on this phone. Delete something and try again.", "Brak miejsca w telefonie. Usuń coś i spróbuj ponownie.") : T("Some of the map didn't download. Try again.", "Część mapy się nie pobrała. Spróbuj ponownie."));
   }
-  else if (d.unpack) { await S.removePack(d.unpack, places); render(true); }
+  else if (d.unpack) { await S.removePack(d.unpack); render(true); }
   else if (d.l) { X.setLayer(d.l, !X.layers[d.l]); b.classList.toggle("on", X.layers[d.l]); b.setAttribute("aria-checked", X.layers[d.l]); mapUI(); }
   else if (d.p || d.b) { if (d.p) X.setPeriod(d.p); else X.setBase(d.b); b.parentNode.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); mapUI(); }
   else if (d.a === "layers") layersDialog();
@@ -318,7 +325,8 @@ document.addEventListener("click", async (e) => {
   else if (d.a === "locate") { P.gps = true; S.savePrefs(); X.locate(); }
   else if (d.a === "sendme") sendMe();
   else if (d.a === "here") findMe(true);
-  else if (d.a === "forget") { S.forgetHere(); P.gps = false; S.savePrefs(); X.hideMe(); if (P.sort === "near") { P.sort = "5d"; S.savePrefs(); } render(true); toast(T("Your position is deleted from this phone.", "Pozycja usunięta z tego telefonu.")); }
+  else if (d.a === "reset") { await S.resetData(); location.reload(); }
+  else if (d.a === "forget") { const gone = S.forgetHere(); P.gps = false; S.savePrefs(); X.hideMe(); if (P.sort === "near") { P.sort = "5d"; S.savePrefs(); } await gone; render(true); toast(T("Your position is deleted from this phone.", "Pozycja usunięta z tego telefonu.")); }
   else if (d.a === "openmap") { setSnap("half"); startMap(true); }
   else if (d.a === "sort") openDlg(`<h1>${T("Sort places", "Sortuj miejsca")}</h1><div class="opts col">${SORT().map(([v, l]) => `<button data-set="sort:${v}" class="${P.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>${closeBtn()}`, "low");
   else if (d.a === "sun") { P.sun = !P.sun; S.savePrefs(); render(true); }
@@ -338,6 +346,11 @@ addEventListener("online", () => { failed = false; update(); }); addEventListene
 let last = Date.now();
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - last > 10 * 60000) { last = Date.now(); if (dlg.open) return; render(true); update(); } });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-if (takeReport(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+// "Now" moves on, and a level you tapped in must be gone after midnight even if the app stays open.
+setInterval(() => { if (!document.hidden && !dlg.open && !drag && !busy && !packing && document.activeElement?.id !== "q") render(true); }, 5 * 60000);
+S.checkReports(cleanReport);
+const fromLink = () => { const h = location.hash; if (!h.startsWith("#r=")) return false; history.replaceState(null, "", location.pathname + location.search); return takeReport(h); }; // the link is taken out first, so Back can't open it again
+addEventListener("hashchange", () => { if (fromLink()) { if (dlg.open) dlg.close(); render(); } });
+fromLink();
 await S.loadSaved(); snap = listSnap = thrifty() ? "full" : "half"; setSnap0(); render();
 await Promise.race([update(), new Promise((ok) => setTimeout(ok, 1500))]); if (snap !== "full" || side.matches) startMap();

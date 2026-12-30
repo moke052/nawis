@@ -76,7 +76,7 @@ export function compactForecast(j, elev) {
     const temp = at("temperature_2m", i), fl = freezeOf(at("freezing_level_height", i), temp, elev);
     const s0 = at("snowfall", i) || 0, share = fl == null ? 1 : snowShare(elev, fl);
     // The model splits rain and snow for its own, usually lower, ground. Add all the water up and split it again for this height.
-    const water = s0 / 0.7 + (at("rain", i) || 0) + (at("showers", i) || 0); // 10 mm water = 7 cm snow
+    const water = Math.max(0, s0 / 0.7 + (at("rain", i) || 0) + (at("showers", i) || 0)); // 10 mm water = 7 cm snow
     o.s.push(r1(water * 0.7 * share)); o.r.push(r1(water * (1 - share)));
     o.T.push(r0(temp)); o.F.push(fl == null ? null : Math.round(fl / 50) * 50);
     o.w.push(r0(at("wind_speed_10m", i))); o.g.push(r0(at("wind_gusts_10m", i)));
@@ -195,6 +195,8 @@ export const deg = (v) => (v == null ? "—" : `${Math.round(v)}°`);
 const D = { en: [["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]], pl: [["nd", "pn", "wt", "śr", "cz", "pt", "sb"], ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"]] };
 const MON = { en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], pl: ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"] };
 const local = (d) => new Date((d.t + d.off) * 1000);
+/** A forecast entry that is whole enough to read. */
+export const goodSpot = (s) => !!s && Number.isFinite(s.t0) && Number.isFinite(s.at) && Number.isFinite(s.e) && ["s", "r", "T", "F", "w", "g", "c", "d", "p"].every((k) => Array.isArray(s[k]) && s[k].length === s.T.length);
 export const dayName = (d, long) => D[LANG][long ? 1 : 0][local(d).getUTCDay()];
 export const dayNum = (d) => local(d).getUTCDate();
 export const shortDate = (d) => `${dayNum(d)} ${MON[LANG][local(d).getUTCMonth()]}`;
@@ -307,7 +309,9 @@ export function compactRatings(json, regions) {
 }
 /** Bulletin and mountain rescue for each area. Phone numbers checked 30 Dec 2026, see DATA-SOURCES.md. */
 export function service(p) {
-  if (p.near) { const n = PLACES.find((x) => x.id === p.near); if (n) return { ...service(n), key: p.id }; }
+  // "My location" moves, so a level tapped in there is tied to the area, never carried to another one.
+  const own = p.id === "here" ? `here:${p.near || `${p.lat.toFixed(1)},${p.lon.toFixed(1)}`}` : p.id;
+  if (p.near) { const n = PLACES.find((x) => x.id === p.near); if (n) return { ...service(n), key: own }; }
   const id = (p.eaws || [])[0] || "", PL = { tel: "+48601100300", show: "985, 601 100 300" };
   if (id.startsWith("PL-12")) return { ...PL, key: "PL-12", short: "TOPR", name: T("TOPR, Tatra mountain rescue", "TOPR, ratownicy tatrzańscy"), link: T("TOPR bulletin", "Komunikat TOPR"), url: "https://lawiny.topr.pl/" };
   if (p.teryt && p.teryt.length) {
@@ -317,7 +321,7 @@ export function service(p) {
   if (id.startsWith("SK")) return { key: id, short: "HZS", name: T("HZS, Slovak mountain rescue", "HZS, słowackie ratownictwo górskie"), tel: "18300", show: "18 300", link: T("HZS bulletin", "Komunikat HZS"), url: T("https://static.laviny.sk/simple/SK_en.html", "https://static.laviny.sk/simple/SK_sk.html") };
   if (id.startsWith("AT")) return { key: id, short: T("Tyrol", "Tyrol"), name: T("Bergrettung, Austrian mountain rescue", "Bergrettung, austriackie ratownictwo górskie"), tel: "140", show: "140", link: T("Tyrol bulletin", "Komunikat Tyrolu"), url: "https://avalanche.report/" };
   if (id.startsWith("FR")) return { key: id, short: "Météo-France", name: T("Emergency number, France", "Numer alarmowy, Francja"), tel: "112", show: "112", link: T("Météo-France bulletin", "Komunikat Météo-France"), url: "https://meteofrance.com/meteo-montagne" };
-  return { key: p.id, short: "EAWS", name: T("Emergency number", "Numer alarmowy"), tel: "112", show: "112", link: T("European bulletins", "Komunikaty europejskie"), url: "https://www.avalanches.org/" };
+  return { key: own, short: "EAWS", name: T("Emergency number", "Numer alarmowy"), tel: "112", show: "112", link: T("European bulletins", "Komunikaty europejskie"), url: "https://www.avalanches.org/" };
 }
 /** A level the user read in the official bulletin and tapped in. It counts for that day only. */
 export function enteredDanger(e, now = Date.now()) {
