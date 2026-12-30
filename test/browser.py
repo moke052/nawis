@@ -24,6 +24,20 @@ def meteo(route):
 def tile(route):
     if off[0]: return route.abort()
     hits["sat"]+=1; b=io.BytesIO(); Image.new("RGB",(256,256),(96,112,92)).save(b,"PNG"); route.fulfill(body=b.getvalue(),content_type="image/png",headers={"Access-Control-Allow-Origin":"*"})
+# A stand-in for the background map: forest, a lake, a road, a town and a summit in every tile. Real letter shapes are used if /tmp/gl has them.
+import mapbox_vector_tile as mvt
+def ofm(route):
+    if off[0]: return route.abort()
+    u=route.request.url; hits["base"]=hits.get("base",0)+1; H={"Access-Control-Allow-Origin":"*"}
+    if u.endswith("/planet"): return route.fulfill(json={"tiles":["https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf"]},headers=H)
+    if "/fonts/" in u:
+        f="/tmp/gl/"+u.split("/fonts/")[1].replace("%20"," ").replace("/","-"); return route.fulfill(body=open(f,"rb").read() if os.path.exists(f) else b"",content_type="application/x-protobuf",headers=H)
+    F=lambda g,**p:{"geometry":g,"properties":p}
+    L=lambda n,*f:{"name":n,"features":list(f)}
+    route.fulfill(body=mvt.encode([L("landcover",F("POLYGON((0 0,2600 0,1900 4096,0 4096,0 0))",**{"class":"wood"}),F("POLYGON((2600 0,4096 0,4096 1500,2600 0))",**{"class":"grass"})),L("landuse",F("POLYGON((2500 2300,3400 2300,3400 3100,2500 3100,2500 2300))",**{"class":"residential"})),
+      L("water",F("POLYGON((500 500,1300 700,1000 1300,500 1100,500 500))",**{"class":"lake"})),L("waterway",F("LINESTRING(0 3600,1500 3000,4096 3300)",**{"class":"river","name":"Biala"})),
+      L("transportation",F("LINESTRING(0 2700,2900 2700,4096 1900)",**{"class":"primary"}),F("LINESTRING(2900 2700,2900 0)",**{"class":"minor"}),F("LINESTRING(3300 4096,3300 0)",**{"class":"motorway"}),F("LINESTRING(200 0,1400 4096)",**{"class":"path"})),
+      L("place",F("POINT(2900 2700)",**{"class":"town","name":"Zakopane","name:pl":"Zakopane"}),F("POINT(1500 3500)",**{"class":"village","name":"Kościelisko"})),L("mountain_peak",F("POINT(1700 1700)",name="Świnica",ele=2301,rank=1))],default_options={"y_coord_down":True}),content_type="application/x-protobuf",headers=H)
 def geo(route): route.fulfill(json={"results":[{"name":"Livigno <x>","admin1":"Lombardy","country":"Italy","latitude":46.538,"longitude":10.135,"elevation":1816}]},headers={"Access-Control-Allow-Origin":"*"})
 bad=0
 def ok(name,c,extra=""):
@@ -32,7 +46,7 @@ U="http://127.0.0.1:8123/nawis/"
 with sync_playwright() as pw:
     b=pw.chromium.launch(args=["--use-gl=swiftshader","--enable-webgl","--ignore-gpu-blocklist"])
     cx=b.new_context(viewport={"width":393,"height":852},device_scale_factor=2,locale="pl-PL",timezone_id="Europe/Warsaw",has_touch=True,is_mobile=True,permissions=["clipboard-read","clipboard-write"])
-    cx.route("**/elevation-tiles-prod/**",terrain); cx.route("**/api.open-meteo.com/**",meteo); cx.route("**/geocoding-api**",geo); cx.route(re.compile("opentopomap"),tile)
+    cx.route("**/elevation-tiles-prod/**",terrain); cx.route("**/api.open-meteo.com/**",meteo); cx.route("**/geocoding-api**",geo); cx.route(re.compile("opentopomap"),tile); cx.route("**/tiles.openfreemap.org/**",ofm)
     pg=cx.new_page(); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e))); pg.on("console",lambda m:errs.append(m.text) if m.type=="error" else None)
     shot=lambda n:pg.screenshot(path=f"/tmp/s_{n}.png")
     pg.goto(U); pg.wait_for_selector(".place .ch"); pg.wait_for_timeout(1200)
@@ -50,8 +64,8 @@ with sync_playwright() as pw:
     pg.evaluate("Object.defineProperty(navigator,'share',{value:undefined,configurable:true})")
     pg.click(".acts [data-rep]"); pg.click("[data-s=powder]"); pg.fill("#rn","Super <img src=x onerror=alert(1)>"); pg.fill("#rw","Kuba"); pg.click("#rs"); pg.wait_for_timeout(500)
     link=pg.evaluate("navigator.clipboard.readText()"); print("   ",link[:90]); ok("report escaped",pg.locator("text=Super <img").count()==1)
-    pg.click(".acts [data-map]"); pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); pg.wait_for_timeout(2500); shot("map")
-    pg.click(".ctl [data-a=layers]"); pg.click("[data-l=slope]"); pg.click("[data-b=relief]"); shot("layers"); pg.click("[data-a=close]"); pg.wait_for_timeout(3500); shot("map_slope"); ok("slope legend shown",pg.locator(".legend .sl").count()==1)
+    pg.click(".acts [data-map]"); pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); pg.wait_for_timeout(2500); shot("map"); ok("background map drawn",pg.evaluate("__map.queryRenderedFeatures({layers:['b-wood','b-major']}).length")>0 and hits["sat"]==0 and "OpenMapTiles" in pg.inner_text(".mcr"))
+    pg.click(".ctl [data-a=layers]"); pg.click("[data-l=slope]"); pg.click("[data-b=topo]"); ok("topo credit follows the map","OpenTopoMap" in pg.inner_text(".mcr")); pg.click("[data-b=map]"); shot("layers"); pg.click("[data-a=close]"); pg.wait_for_timeout(3500); shot("map_slope"); ok("slope legend shown",pg.locator(".legend .sl").count()==1)
     # drag the sheet
     cred=pg.evaluate("(()=>{const r=document.querySelector('.mcr').getBoundingClientRect(),q=document.querySelector('#sheet').getBoundingClientRect();return r.bottom<=q.top+1&&r.top>0})()")
     g=pg.locator(".grab").bounding_box(); pg.mouse.move(196,g["y"]+10); pg.mouse.down(); pg.mouse.move(196,g["y"]-200,steps=5); pg.mouse.move(196,120,steps=5); pg.mouse.up(); pg.wait_for_timeout(400); ok("credits visible above the sheet",cred); ok("sheet drags up",pg.locator("#sheet").bounding_box()["height"]>600); shot("sheet")
@@ -74,7 +88,7 @@ with sync_playwright() as pw:
     pg.click("[data-set='kind:touring']"); pg.click(".place[data-d='t-gasienicowa']"); ok("friend report kept",pg.locator("text=Kuba").count()==1); shot("sun_detail"); pg.click(".acts [data-map]")
     pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); pg.click("[data-l=slope]") if False else None; pg.wait_for_timeout(3000); shot("map_offline")
     px=pg.evaluate("""()=>new Promise(r=>{__map.once('render',()=>{const c=__map.getCanvas(),d=document.createElement('canvas');d.width=60;d.height=60;const x=d.getContext('2d');x.drawImage(c,0,0,60,60);const a=x.getImageData(0,10,60,25).data,s=new Set();for(let i=0;i<a.length;i+=4)s.add((a[i]>>4)+','+(a[i+1]>>4)+','+(a[i+2]>>4));r(s.size)});__map.triggerRepaint()})""")
-    ok("offline map has terrain and snow, not blank",px>12,f"{px} colours"); ok("pistes/trails drawn offline",pg.evaluate("__map.querySourceFeatures('osm').length")>0); ok("peak names offline",pg.locator(".peak").count()>=2); ok("no downloads while offline",hits==t0)
+    ok("offline map has terrain and snow, not blank",px>12,f"{px} colours"); ok("pistes/trails drawn offline",pg.evaluate("__map.querySourceFeatures('osm').length")>0); ok("peak names offline",pg.locator(".peak").count()>=2); ok("no downloads while offline",hits==t0); ok("background map works with no signal",pg.evaluate("__map.queryRenderedFeatures({layers:['b-wood','b-major']}).length")>0)
     # ---------- avalanche levels: only licensed regions ----------
     off[0]=False; cx.set_offline(False)
     d=json.load(open(HERE+"/site/data/latest.json")); regs={r for v in d["eaws"].values() for r in v}; ok("shared file holds only Tyrol levels",regs and all(r.startswith("AT-07") for r in regs),str(regs))
@@ -85,8 +99,8 @@ with sync_playwright() as pw:
     cx.route("**/data/latest.json*",lambda r:r.fulfill(json=d)); pg.click("#view [data-a=refresh]"); pg.wait_for_selector("text=Stary biuletyn"); pg.click(".place[data-d='stanton']"); ok("old bulletin explained",pg.locator("#view >> text=może być wyższy").count()==1)
     pg.click("[data-a=back]"); pg.click(".hd [data-t=more]"); pg.click("[data-set='lang:en']"); pg.click(".hd [data-t=list]") if pg.locator(".hd [data-t=list]").count() else (pg.click(".hd [data-a=back]") if pg.locator(".hd [data-a=back]").count() else None); txt=pg.inner_text("#view"); ok("English has no Polish leftovers",not re.search(r"śnieg|porywy|Prognoza|dni|lawin",txt))
     # friend opens the link on another phone
-    c2=b.new_context(viewport={"width":412,"height":800},locale="en-GB",color_scheme="dark"); c2.route("**/api.open-meteo.com/**",meteo); c2.route("**/elevation-tiles-prod/**",terrain); c2.route(re.compile("opentopomap"),tile); p2=c2.new_page(); p2.goto(U+link[link.index("#r="):]); p2.wait_for_selector("text=Kuba"); ok("friend's phone shows the report in English",p2.locator("text=Powder, ok").count()==1); p2.click("[data-a=back]") if False else None; p2.screenshot(path="/tmp/s_dark.png"); p2.go_back() if False else p2.click("[data-a=back]"); p2.wait_for_selector(".place"); p2.wait_for_timeout(3000); p2.screenshot(path="/tmp/s_darklist.png")
+    c2=b.new_context(viewport={"width":412,"height":800},locale="en-GB",color_scheme="dark"); c2.route("**/api.open-meteo.com/**",meteo); c2.route("**/elevation-tiles-prod/**",terrain); c2.route(re.compile("opentopomap"),tile); c2.route("**/tiles.openfreemap.org/**",ofm); p2=c2.new_page(); p2.goto(U+link[link.index("#r="):]); p2.wait_for_selector("text=Kuba"); ok("friend's phone shows the report in English",p2.locator("text=Powder, ok").count()==1); p2.click("[data-a=back]") if False else None; p2.screenshot(path="/tmp/s_dark.png"); p2.go_back() if False else p2.click("[data-a=back]"); p2.wait_for_selector(".place"); p2.wait_for_timeout(3000); p2.screenshot(path="/tmp/s_darklist.png")
     p2.goto("about:blank"); p2.goto(U+"#r=eyJwIjoieCJ9"); p2.wait_for_selector(".card"); ok("broken link ignored",True)
-    c3=b.new_context(viewport={"width":1280,"height":800},locale="en-GB",color_scheme="dark"); c3.route("**/elevation-tiles-prod/**",terrain); c3.route(re.compile("opentopomap"),tile); p3=c3.new_page(); p3.goto(U); p3.wait_for_selector(".place"); p3.wait_for_timeout(5000); p3.screenshot(path="/tmp/s_wide.png"); q=p3.locator("#sheet").bounding_box(); ok("side panel on a computer",q["width"]<450 and q["height"]>700)
+    c3=b.new_context(viewport={"width":1280,"height":800},locale="en-GB",color_scheme="dark"); c3.route("**/elevation-tiles-prod/**",terrain); c3.route(re.compile("opentopomap"),tile); c3.route("**/tiles.openfreemap.org/**",ofm); p3=c3.new_page(); p3.goto(U); p3.wait_for_selector(".place"); p3.wait_for_timeout(5000); p3.screenshot(path="/tmp/s_wide.png"); q=p3.locator("#sheet").bounding_box(); ok("side panel on a computer",q["width"]<450 and q["height"]>700)
     print("errors:",[e for e in errs if "ERR_INTERNET" not in e and "ERR_FAILED" not in e][:8]); b.close()
 print("FAILED" if bad else "ALL PASSED",bad)

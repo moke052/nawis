@@ -23,6 +23,8 @@ The tests need Python with Playwright, NumPy and Pillow, plus Node 22. They use 
 
 ```
 MOCK=1 FAST=1 SITE_URL=https://site.test/nawis node --import ./test/mock.mjs scripts/fetch-data.mjs
+node test/rules.mjs
+pip install mapbox-vector-tile   # once, for the stand-in map
 python3 test/browser.py
 ```
 

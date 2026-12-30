@@ -58,7 +58,7 @@ const TIME = "&timezone=auto&timeformat=unixtime";
 export const forecastURL = (l) => `${API}${where(l)}&hourly=${HOURLY.join(",")}&forecast_days=10&past_days=5${TIME}`;
 export const historyURL = (l) => `${API}${where(l)}&daily=snowfall_sum,rain_sum,temperature_2m_max,temperature_2m_min,wind_gusts_10m_max,sunshine_duration&hourly=snow_depth&past_days=60&forecast_days=1${TIME}`;
 export const MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless"];
-export const modelsURL = (l) => `${API}${where(l)}&hourly=snowfall,temperature_2m,freezing_level_height&models=${MODELS.join(",")}&forecast_days=6${TIME}`;
+export const modelsURL = (l) => `${API}${where(l)}&hourly=precipitation,temperature_2m,freezing_level_height&models=${MODELS.join(",")}&forecast_days=6${TIME}`;
 export const gridURL = (l) => `${API}${where(l)}&hourly=precipitation,freezing_level_height,temperature_2m&forecast_days=8${TIME}`;
 
 const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
@@ -75,8 +75,9 @@ export function compactForecast(j, elev) {
   for (let i = 0; i < n; i++) {
     const temp = at("temperature_2m", i), fl = freezeOf(at("freezing_level_height", i), temp, elev);
     const s0 = at("snowfall", i) || 0, share = fl == null ? 1 : snowShare(elev, fl);
-    o.s.push(r1(s0 * share));
-    o.r.push(r1((at("rain", i) || 0) + (at("showers", i) || 0) + s0 * (1 - share) / 0.7)); // 7 cm snow = 10 mm water
+    // The model splits rain and snow for its own, usually lower, ground. Add all the water up and split it again for this height.
+    const water = s0 / 0.7 + (at("rain", i) || 0) + (at("showers", i) || 0); // 10 mm water = 7 cm snow
+    o.s.push(r1(water * 0.7 * share)); o.r.push(r1(water * (1 - share)));
     o.T.push(r0(temp)); o.F.push(fl == null ? null : Math.round(fl / 50) * 50);
     o.w.push(r0(at("wind_speed_10m", i))); o.g.push(r0(at("wind_gusts_10m", i)));
     o.c.push(at("weather_code", i)); o.p.push(at("precipitation_probability", i));
@@ -101,7 +102,7 @@ export function compactHistory(j) {
 export function compactModels(j, elev, now = Date.now() / 1000) {
   const h = j.hourly, out = {};
   MODELS.forEach((m) => {
-    const S = h[`snowfall_${m}`], Tm = h[`temperature_2m_${m}`] || [], F = h[`freezing_level_height_${m}`] || [];
+    const S = h[`precipitation_${m}`], Tm = h[`temperature_2m_${m}`] || [], F = h[`freezing_level_height_${m}`] || [];
     if (!S) return;
     let sum = 0, have = 0, want = 0;
     h.time.forEach((t, i) => {
@@ -110,7 +111,7 @@ export function compactModels(j, elev, now = Date.now() / 1000) {
       if (S[i] == null) return;
       have++;
       const fl = freezeOf(F[i], Tm[i], elev);
-      sum += S[i] * (fl == null ? 1 : snowShare(elev, fl));
+      sum += S[i] * 0.7 * (fl == null ? 1 : snowShare(elev, fl));
     });
     if (want && have / want > 0.9) out[m] = r1(sum);
   });
@@ -121,9 +122,9 @@ export function compactModels(j, elev, now = Date.now() / 1000) {
 export function compactModelDays(j, elev) {
   const h = j.hourly, off = j.utc_offset_seconds || 0, per = {};
   MODELS.forEach((m) => {
-    const S = h[`snowfall_${m}`], Tm = h[`temperature_2m_${m}`] || [], F = h[`freezing_level_height_${m}`] || []; if (!S) return;
+    const S = h[`precipitation_${m}`], Tm = h[`temperature_2m_${m}`] || [], F = h[`freezing_level_height_${m}`] || []; if (!S) return;
     const day = {};
-    h.time.forEach((t, i) => { if (S[i] == null) return; const n = Math.floor((t + off) / 86400), fl = freezeOf(F[i], Tm[i], elev), d = (day[n] ||= [0, 0]); d[0] += S[i] * (fl == null ? 1 : snowShare(elev, fl)); d[1]++; });
+    h.time.forEach((t, i) => { if (S[i] == null) return; const n = Math.floor((t + off) / 86400), fl = freezeOf(F[i], Tm[i], elev), d = (day[n] ||= [0, 0]); d[0] += S[i] * 0.7 * (fl == null ? 1 : snowShare(elev, fl)); d[1]++; });
     Object.entries(day).forEach(([n, [sum, hours]]) => { if (hours >= 23) (per[n] ||= []).push(sum); });
   });
   return Object.fromEntries(Object.entries(per).filter(([, v]) => v.length > 1).map(([n, v]) => [n, [r1(Math.min(...v)), r1(Math.max(...v))]]));
@@ -345,8 +346,11 @@ const FEEL = {
 export function snowpack(hist, depth, nowMs = Date.now()) {
   if (!hist || !hist.length) return null;
   const now = nowMs / 1000; let layers = [], cur = null, cold = 0, from = null, prevT = null;
-  for (const [t, snow = 0, rain = 0, tx, tn, gust, sun, dep] of hist) {
+  for (const [t, snow0, rain0, tx, tn, gust, sun, dep] of hist) {
     if (t > now) break;
+    // Daily totals come with the model's own rain/snow split; redo it with the temperature at this height.
+    const water = (snow0 || 0) / 0.7 + (rain0 || 0), mean = tx == null || tn == null ? null : (tx + tn) / 2, cold01 = mean == null ? null : Math.max(0, Math.min(1, (2 - mean) / 2.5));
+    const snow = cold01 == null ? snow0 || 0 : water * 0.7 * cold01, rain = cold01 == null ? rain0 || 0 : water * (1 - cold01);
     if (snow < 1 && (dep || 0) < 1) { layers = []; cur = null; cold = 0; prevT = t; continue; }
     if (snow >= 1) {
       if (cold >= 3 && layers.length) layers[layers.length - 1].weak = { from, to: prevT };
@@ -380,5 +384,12 @@ export function snowpack(hist, depth, nowMs = Date.now()) {
   });
   if (out[0].type === "slab" && out[0].age <= 3) w.unshift({ slab: true });
   if (cold >= 3) w.push({ t: T("Weak surface forming", "Tworzy się słaba powierzchnia"), d: T("Cold, clear days now. The next snowfall may bury a weak layer.", "Mroźne, pogodne dni. Kolejny opad może przykryć słabą warstwę.") });
-  return { layers: out, warnings: w.filter((x, i) => w.findIndex((y) => y.t === x.t) === i), depth: D0 };
+  // Join slivers and look-alikes, so the picture shows what you'd notice with a shovel.
+  const seen = [];
+  out.forEach((l) => {
+    const up = seen[seen.length - 1], same = up && !up.weak && !l.crust && up.type === l.type, thin = up && !l.weak && (l.cm < 3 || up.cm < 3 && !up.crust);
+    if (!same && !thin) return seen.push({ ...l });
+    const main = up.cm >= l.cm ? up : l; seen[seen.length - 1] = { ...main, cm: up.cm + l.cm, from: l.from, to: up.to, age: up.age, weak: l.weak || up.weak, crust: up.crust || (seen.length > 1 || thin ? l.crust : null), hard: up.hard, dates: `${dm(l.from)}–${dm(up.to)}` };
+  });
+  return { layers: seen, warnings: w.filter((x, i) => w.findIndex((y) => y.t === x.t) === i), depth: D0 };
 }

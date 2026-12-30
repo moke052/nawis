@@ -23,7 +23,7 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 - **Snow map, flat or 3D:** new snow by height, slope angle, pistes, lifts, trails and huts.
 - **Avalanche info for every area:** the official bulletin, mountain rescue numbers and warning signs in the weather, such as which slopes the wind is loading. Where a service hasn't allowed copying, you read its bulletin and tap the level in; it stays on your map until midnight.
 - **Snow gain and snow type:** how much fell and is coming, at three heights, and an estimated picture of the layers with what is on top.
-- **Works offline:** save the map, slopes and forecast within 12 km of a place before you leave.
+- **Works offline:** save the map with roads, water, forest and names, plus slopes and forecast, within 12 km of a place before you leave.
 - **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.
 - **Your location:** snow and avalanche info where you are, distances and a nearest-first list. Your position stays on your phone, rounded to about 1 km, and is only sent to Open-Meteo if you ask for a forecast there.
@@ -76,6 +76,7 @@ the app on your phone, which keeps its own copy
 | `site/js/core.js` | Places, snow rules and ratings |
 | `site/js/map.js` | The 3D map and its layers |
 | `site/js/store.js` | Saved data and offline maps |
+| `site/js/base.js` | Background map: layers and colours |
 | `site/js/app.js` | Screens and the sheet |
 | `site/js/icons.js` | Line icons |
 | `scripts/fetch-data.mjs` | The job that collects the data |

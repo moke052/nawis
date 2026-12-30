@@ -4,8 +4,8 @@ import { PLACES, forecastURL, historyURL, modelsURL, gridURL, compactForecast, c
 
 const get = (k, d) => { try { const v = localStorage.getItem("sc." + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const put = (k, v) => { try { localStorage.setItem("sc." + k, JSON.stringify(v)); return true; } catch { return false; } };
-export const prefs = Object.assign({ lang: (navigator.language || "").startsWith("pl") ? "pl" : "en", sun: false, perf: "balanced", kind: "resort", sort: "5d", base: "topo", d3: false }, get("prefs", {}));
-if (!["topo", "relief"].includes(prefs.base)) prefs.base = "topo";
+export const prefs = Object.assign({ lang: (navigator.language || "").startsWith("pl") ? "pl" : "en", sun: false, perf: "balanced", kind: "resort", sort: "5d", base: "map", d3: false }, get("prefs", {}));
+if (!["map", "topo", "relief"].includes(prefs.base) || !prefs.v) prefs.base = "map"; prefs.v = 1; // v: everyone starts once on the new map
 export const savePrefs = () => put("prefs", prefs);
 
 let mine = Object.assign({ hidden: [], custom: [], over: {} }, get("places", {}));
@@ -106,15 +106,32 @@ export async function terrainTile(k) {
   const r = await fetch(TERRAIN + k + ".png"); if (!r.ok) throw new Error("terrain " + r.status);
   return r.arrayBuffer();
 }
+// Background map. Allowed for offline use up to 3,000 tiles and 50 MB per download, at most 4 at a time: https://openfreemap.org/tos/
+const OFM = "https://tiles.openfreemap.org/", BASE = "sc-base", MAXB = 45e6; let live = null;
+const baseURL = () => live || (live = fetch(OFM + "planet").then((r) => r.json()).then((j) => { put("ofm", j.tiles[0]); return j.tiles[0]; }).catch((e) => { live = null; const s = get("ofm", null); if (s) return s; throw e; }));
+const kept = async (k) => { try { const r = await (await caches.open(BASE)).match(OFM + k); return r ? r.arrayBuffer() : null; } catch { return null; } };
+/** One background tile, from the phone if it was saved. The address online changes every week, the saved name doesn't. */
+export async function baseTile(k, signal) {
+  const own = await kept(k); if (own) return own;
+  const r = await fetch((await baseURL()).replace("{z}/{x}/{y}", k), { signal });
+  if (r.status === 404 || r.status === 204) return new ArrayBuffer(0); if (!r.ok) throw new Error("map " + r.status);
+  return r.arrayBuffer();
+}
+/** Letter shapes for map names. Without them the map still draws, only nameless. */
+export async function glyphs(k) {
+  const own = await kept(k); if (own) return own;
+  try { const r = await fetch(OFM + "fonts/" + encodeURI(k)); return r.ok ? await r.arrayBuffer() : new ArrayBuffer(0); } catch { return new ArrayBuffer(0); }
+}
+const LETTERS = ["Regular", "Bold", "Italic"].flatMap((f) => ["0-255", "256-511"].map((r) => `Noto Sans ${f}/${r}.pbf`));
 export async function osmLines(id) {
   if (!PLACES.some((p) => p.id === id)) return null; // trails exist only for the built-in places
   const saved = await readSaved("osm-" + id); if (saved && Date.now() - saved.at < 14 * 86400000 || navigator.onLine === false) return saved;
   try { return await getJSON(`data/osm/${id}.json`); } catch { return saved; }
 }
 const RADIUS = 12; // km
-export function packTiles(p) {
+export function packTiles(p, from = 7, to = 12) {
   const out = [], dLat = RADIUS / 111, dLon = dLat / Math.cos(p.lat * Math.PI / 180);
-  for (let z = 7; z <= 12; z++) {
+  for (let z = from; z <= to; z++) {
     const n = 2 ** z, X = (lon) => Math.floor((lon + 180) / 360 * n), Y = (lat) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
     for (let x = X(p.lon - dLon); x <= X(p.lon + dLon); x++) for (let y = Y(p.lat + dLat); y <= Y(p.lat - dLat); y++) out.push(`${z}/${x}/${y}`);
   }
@@ -124,7 +141,7 @@ export let packs = get("packs", {});
 export async function savePack(p, onProgress) {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const c = await caches.open(TILES), keys = packTiles(p); let done = 0, bytes = 0, failed = 0;
-  const queue = keys.slice();
+  const queue = keys.slice(), names = LETTERS.concat(packTiles(p, 5, 14)), total = keys.length + names.length; let noBase = 0, size = 0;
   await Promise.all(Array.from({ length: 5 }, async () => {
     while (queue.length) {
       const url = TERRAIN + queue.shift() + ".png";
@@ -133,20 +150,36 @@ export async function savePack(p, onProgress) {
         if (!r) { r = await fetch(url); if (!r.ok) throw new Error(); await c.put(url, r.clone()); }
         bytes += (await r.arrayBuffer()).byteLength;
       } catch { failed++; }
-      onProgress(++done / keys.length);
+      onProgress(++done / total);
     }
   }));
+  const b = await caches.open(BASE), todo = names.slice();
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (todo.length) {
+      const k = todo.shift(), font = k.startsWith("Noto");
+      try {
+        if (size > MAXB) throw new Error("too big");
+        let r = navigator.onLine === false ? await b.match(OFM + k) : await fetch(font ? OFM + "fonts/" + encodeURI(k) : (await baseURL()).replace("{z}/{x}/{y}", k));
+        if (!r || !r.ok && r.status !== 404) throw new Error();
+        const d = r.status === 404 ? new ArrayBuffer(0) : await r.arrayBuffer(); size += d.byteLength; await b.put(OFM + k, new Response(d));
+      } catch { if (!(await b.match(OFM + k))) noBase++; }
+      onProgress(++done / total);
+    }
+  }));
+  bytes += size;
   await loadGrid(p);
   const osm = await osmLines(p.near || p.id); if (osm) { await writeSaved("osm-" + p.id, osm); bytes += JSON.stringify(osm).length; }
   await writeSaved("grid", grid);
   if (failed) return { failed, total: keys.length };
-  packs[p.id] = { at: Date.now(), bytes, name: p.name, lines: !!osm, snow: gridKeysFor(p).every((k) => grid.pts[k]) };
+  packs[p.id] = { at: Date.now(), bytes, name: p.name, lines: !!osm, base: !noBase, snow: gridKeysFor(p).every((k) => grid.pts[k]) };
   put("packs", packs);
   return { ok: true, ...packs[p.id] };
 }
 export async function removePack(id, places) {
   delete packs[id]; put("packs", packs);
-  const keep = new Set(Object.keys(packs).map((x) => places.find((p) => p.id === x)).filter(Boolean).flatMap(packTiles).map((k) => TERRAIN + k + ".png"));
+  const left = Object.keys(packs).map((x) => places.find((p) => p.id === x)).filter(Boolean), keep = new Set(left.flatMap((p) => packTiles(p)).map((k) => TERRAIN + k + ".png"));
   const c = await caches.open(TILES); for (const q of await c.keys()) if (!keep.has(q.url)) await c.delete(q);
+  if (!left.length) await caches.delete(BASE);
+  else { const own = new Set(LETTERS.concat(left.flatMap((p) => packTiles(p, 5, 14))).map((k) => new URL(OFM + k).href)), b = await caches.open(BASE); for (const q of await b.keys()) if (!own.has(q.url)) await b.delete(q); }
   await (await caches.open(DATA)).delete("osm-" + id);
 }

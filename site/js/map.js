@@ -1,6 +1,7 @@
 // Nawis - Copyright (C) 2026 Nawis contributors. SPDX-License-Identifier: GPL-3.0-or-later
 // Snow map. Terrain, snow and slope angles are computed on the phone, so saved areas work with no signal.
 import { T, cm, snowShare } from "./core.js";
+import * as Base from "./base.js";
 import { grid, loadGrid, terrainTile, osmLines, prefs } from "./store.js";
 
 const MODES = {
@@ -128,7 +129,7 @@ let libP = null;
 const lib = () => libP || (libP = new Promise((res, rej) => {
   if (window.maplibregl) return res();
   const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "vendor/maplibre-gl.css"; document.head.append(l);
-  const s = document.createElement("script"); s.src = "vendor/maplibre-gl.js"; s.onload = () => { maplibregl.addProtocol("snow", snowTile); maplibregl.addProtocol("slope", slopeTile); maplibregl.addProtocol("dem", demTile); res(); }; s.onerror = () => { libP = null; rej(new Error("map")); }; document.head.append(s);
+  const s = document.createElement("script"); s.src = "vendor/maplibre-gl.js"; s.onload = () => { maplibregl.addProtocol("snow", snowTile); maplibregl.addProtocol("slope", slopeTile); maplibregl.addProtocol("dem", demTile); Object.entries(Base.protocols).forEach(([k, f]) => maplibregl.addProtocol(k, f)); res(); }; s.onerror = () => { libP = null; rej(new Error("map")); }; document.head.append(s);
 }));
 const snowURL = () => `snow://{z}/{x}/{y}?${period}${ver}`;
 const raster = (url, max, attribution) => ({ type: "raster", tiles: [url], tileSize: 256, maxzoom: max, attribution });
@@ -141,7 +142,8 @@ export async function openMap(o) {
   M = window.__map = new maplibregl.Map({
     container: "gl", attributionControl: false, maxPitch: 75, pixelRatio: c.pr, antialias: prefs.perf === "max", fadeDuration: c.fade, maxTileCacheSize: c.cache, refreshExpiredTiles: false, minZoom: 5,
     center: [19.95, 49.25], zoom: 9,
-    style: { version: 8, sources: {
+    style: { version: 8, glyphs: Base.GLYPHS, sources: {
+      base: Base.source, keep: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       topo: raster("https://tile.opentopomap.org/{z}/{x}/{y}.png", 17, "© OpenStreetMap, OpenTopoMap (CC-BY-SA)"),
       dem: d, hs: { ...d }, osm: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "© OpenStreetMap" },
       slope: { type: "raster", tiles: ["slope://{z}/{x}/{y}"], tileSize: 256, minzoom: 10, maxzoom: c.slopeMax },
@@ -149,21 +151,24 @@ export async function openMap(o) {
     layers: [
       { id: "bg", type: "background", paint: { "background-color": "#E9EEF4" } },
       { id: "topo", type: "raster", source: "topo", layout: vis(false) },
+      ...Base.ground,
       { id: "shade", type: "hillshade", source: "hs", paint: { "hillshade-exaggeration": 0.7, "hillshade-shadow-color": "#24364F", "hillshade-highlight-color": "#fff" } },
       { id: "snow", type: "raster", source: "snow", paint: { "raster-opacity": 0.8, "raster-fade-duration": c.fade } },
       { id: "slope", type: "raster", source: "slope", layout: vis(false), paint: { "raster-opacity": 0.8 } },
+      ...Base.lines,
       line("trail", "t", { "line-color": "#7A3E00", "line-width": 1.6, "line-dasharray": [2, 1.5] }),
       line("tour", "s", { "line-color": "#C2185B", "line-width": 2.2, "line-dasharray": [3, 1.5] }),
       line("case", "d", { "line-color": "#fff", "line-width": 4.4, "line-opacity": 0.55 }),
       line("piste", "d", { "line-color": ["match", ["get", "g"], "novice", "#1E9E4A", "easy", "#1565D8", "intermediate", "#D32F2F", "advanced", "#111", "expert", "#111", "#1565D8"], "line-width": 2.6 }),
-      line("lift", "l", { "line-color": "#111", "line-width": 1.6 })] },
+      line("lift", "l", { "line-color": "#111", "line-width": 1.6 }),
+      ...Base.names] },
   });
   // The buttons are ours (see app.js); this control only does the work. Credits stay on screen in .mcr.
   geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }); M.addControl(geo, "top-right"); geo.on("geolocate", (e) => host.onHere(e.coords)); geo.on("error", (e) => host.onNoGps(e));
   M.on("rotate", () => host.onRotate(M.getBearing()));
   const setup = () => {
-    if (ready || !M) return; ready = true;
-    setBase(navigator.onLine === false ? "relief" : prefs.base, true);
+    if (ready || !M) return; ready = true; M.addImage("peak", Base.peakIcon(), { pixelRatio: 2 });
+    setBase(navigator.onLine === false && prefs.base === "topo" ? "map" : prefs.base, true); // the topo map can't be saved for offline
     Object.keys(on).forEach((k) => setLayer(k, on[k])); set3d(is3d); drawPins();
     setTheme(dark);
     if (host.focus) focus(host.focus, true);
@@ -172,7 +177,7 @@ export async function openMap(o) {
   };
   M.on("style.load", setup); M.on("load", setup);
   M.on("moveend", spreadPeaks);
-  M.on("click", () => host.onEmpty()); M.on("error", () => {});
+  M.on("click", () => host.onEmpty()); M.on("error", (e) => { if (!M.isStyleLoaded() && !ready) console.error(e.error && e.error.message); });
 }
 // Names in order of importance; one that would cover a pin or an earlier name stays hidden.
 function spreadPeaks() {
@@ -189,8 +194,13 @@ function spreadPeaks() {
   peaks.forEach((m) => {
     const el = m.getElement(); let ok = show;
     if (ok) { const q = M.project(m.getLngLat()), b = [q.x, q.y - 10, q.x + el.textContent.length * 7.4 + 6, q.y + 10]; ok = b[2] > 0 && b[0] < W && b[3] > 0 && b[1] < H && !used.some((u) => hit(b, u)); if (ok) used.push(b); }
-    el.style.display = ok ? "" : "none";
+    el.style.display = ok ? "" : "none"; m.shown = ok;
   });
+  // Tell the background map where our pins and names are, so its own names make way.
+  const spot = (m, t, a, o, p) => ({ type: "Feature", properties: { t, a, o, p }, geometry: { type: "Point", coordinates: m.getLngLat().toArray() } }), keep = [];
+  pins.forEach((m) => { const el = m.getElement(); if (el.style.visibility === "hidden") return; keep.push(spot(m, "o", "center", [0, el.matches(".sel") ? -2.4 : 0], 18)); if (el.lastElementChild.style.display !== "none") keep.push(spot(m, el.lastElementChild.textContent, "top", [0, el.matches(".sel") ? 0.7 : 1.6], 3)); });
+  peaks.forEach((m) => { if (m.shown && on.lines) keep.push(spot(m, m.getElement().textContent.slice(2), "left", [1, 0], 3)); });
+  const s = ready && M.getSource("keep"); if (s) s.setData({ type: "FeatureCollection", features: keep });
 }
 // Free part of the map, so the sheet never covers what was picked.
 function room() {
@@ -200,7 +210,7 @@ function room() {
 /** Dark or light map, following the rest of the app. */
 export function setTheme(v) {
   const turned = dark !== v; dark = v; if (!M || !ready) return; if (turned) refreshSnow(); const p = (l, k, x) => M.setPaintProperty(l, k, x);
-  p("bg", "background-color", v ? "#2B333D" : "#F1EFEA");
+  p("bg", "background-color", Base.LAND[v ? 1 : 0]); Base.paint(M, v);
   p("topo", "raster-brightness-max", v ? 0.56 : 1); p("topo", "raster-saturation", v ? -0.92 : -0.3); p("topo", "raster-opacity", v ? 0.72 : 0.72); p("topo", "raster-contrast", v ? 0.1 : 0);
   p("shade", "hillshade-shadow-color", v ? "#0C1118" : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
   p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111");
@@ -212,6 +222,8 @@ export async function heightAt(lat, lon) {
 }
 export const locate = () => geo && geo.trigger();
 export const north = () => M && M.easeTo({ bearing: 0, duration: C().fade ? 300 : 0 });
+let base = prefs.base;
+export const baseNow = () => base;
 export const isOpen = () => !!M;
 export const bearing = () => (M ? M.getBearing() : 0);
 export const resize = () => M && M.resize();
@@ -219,9 +231,10 @@ export function setSpots(s) { spots = s; drawPins(); }
 export function closeMap() { if (M) { M.remove(); M = null; geo = null; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; } }
 export function setBase(b, silent) {
   if (!silent) { prefs.base = b; host.savePrefs(); }
-  if (!M || !ready) return b;
+  base = b; if (!M || !ready) return b;
   M.setLayoutProperty("topo", "visibility", b === "topo" ? "visible" : "none");
-  M.setPaintProperty("shade", "hillshade-exaggeration", b === "topo" ? 0.3 : 0.7); M.setPaintProperty("snow", "raster-opacity", b === "relief" ? 0.62 : 0.8); host.onBase(b); return b;
+  Base.ids.forEach((id) => M.setLayoutProperty(id, "visibility", b === "map" ? "visible" : "none"));
+  M.setPaintProperty("shade", "hillshade-exaggeration", { topo: 0.3, map: 0.5 }[b] || 0.7); M.setPaintProperty("snow", "raster-opacity", { topo: 0.8, map: 0.7 }[b] || 0.62); host.onBase(b); return b;
 }
 export function set3d(v) { is3d = prefs.d3 = v; host.savePrefs(); if (!M || !ready) return; const ms = C().fade ? 500 : 0; if (v) { M.setTerrain({ source: "dem", exaggeration: 1.3 }); M.easeTo({ pitch: 55, duration: ms }); } else { M.setTerrain(null); M.easeTo({ pitch: 0, bearing: 0, duration: ms }); } host.on3d(v); }
 export const toggle3d = () => set3d(!is3d);
