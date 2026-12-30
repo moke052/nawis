@@ -2,6 +2,8 @@
 // Our own line icons, drawn on a 24 px grid.
 const I = {
   peak: '<path d="M2.5 19.5 9 7l3.6 6.6L15 9.8l6.5 9.7z"/><path d="m6.8 11.3 2.3 1.6 2-1.4"/>',
+  lift: '<path d="M3 7.5 21 4.500M12 6v4"/><rect x="6" y="10" width="12" height="9.500" rx="3"/><path d="M6 14.500h12M12 10v4.500"/>',
+  search: '<circle cx="10.800" cy="10.800" r="6.300"/><path d="m15.600 15.600 4.900 4.900"/>', down: '<path d="m6 9.500 6 6 6-6"/>',
   trend: '<path d="M4 4v16h16"/><path d="M8.5 16v-3M12.5 16V9M16.5 16v-5"/>',
   sliders: '<path d="M4 8h9M18 8h2M4 16h3M12 16h8"/><circle cx="15.5" cy="8" r="2.3"/><circle cx="9.5" cy="16" r="2.3"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4"/><path d="M19.8 3.6v4.2h-4.2"/>',

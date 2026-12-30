@@ -178,34 +178,37 @@ export async function openMap(o) {
 function spreadPeaks() {
   if (!M) return;
   // Pins first: the picked one, then the most snow. One that would overlap waits until you zoom in.
-  const seen = []; pins.slice().sort((a, b) => b.rank - a.rank).forEach((m) => {
-    const el = m.getElement(), q = M.project(m.getLngLat()), w = el.textContent.length * 4.2 + 14, b = [q.x - w, q.y - 32, q.x + w, q.y], ok = !seen.some((u) => b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]);
-    el.style.visibility = ok ? "" : "hidden"; if (ok) seen.push(b);
+  const hit = (a, u) => a[0] < u[2] && a[2] > u[0] && a[1] < u[3] && a[3] > u[1], order = pins.slice().sort((a, b) => b.rank - a.rank), used = [];
+  order.forEach((m) => {
+    const el = m.getElement(), q = m.at = M.project(m.getLngLat()), up = el.matches(".sel") ? 66 : 20, b = [q.x - 21, q.y - up, q.x + 21, q.y + (up > 20 ? 6 : 20)], ok = !used.some((u) => hit(b, u));
+    el.style.visibility = ok ? "" : "hidden"; if (ok) used.push(b);
   });
+  // Then their names, where there is room.
+  order.forEach((m) => { const el = m.getElement(), l = el.lastElementChild, w = l.textContent.length * 3.7 + 4, q = m.at, dy = el.matches(".sel") ? 8 : 21, b = [q.x - w, q.y + dy, q.x + w, q.y + dy + 16], ok = el.style.visibility !== "hidden" && (el.matches(".sel") || !used.some((u) => hit(b, u))); l.style.display = ok ? "" : "none"; if (ok) used.push(b); });
   const show = M.getZoom() >= 11, W = M.getContainer().clientWidth, H = M.getContainer().clientHeight;
-  const used = pins.filter((m) => m.getElement().style.visibility !== "hidden").map((m) => { const q = M.project(m.getLngLat()); const w = m.getElement().textContent.length * 4.2 + 12; return [q.x - w, q.y - 36, q.x + w, q.y + 2]; });
   peaks.forEach((m) => {
     const el = m.getElement(); let ok = show;
-    if (ok) { const q = M.project(m.getLngLat()), b = [q.x, q.y - 10, q.x + el.textContent.length * 7.4 + 6, q.y + 10]; ok = b[2] > 0 && b[0] < W && b[3] > 0 && b[1] < H && !used.some((u) => b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]); if (ok) used.push(b); }
+    if (ok) { const q = M.project(m.getLngLat()), b = [q.x, q.y - 10, q.x + el.textContent.length * 7.4 + 6, q.y + 10]; ok = b[2] > 0 && b[0] < W && b[3] > 0 && b[1] < H && !used.some((u) => hit(b, u)); if (ok) used.push(b); }
     el.style.display = ok ? "" : "none";
   });
 }
 // Free part of the map, so the sheet never covers what was picked.
 function room() {
   const p = host.pad(), W = M.getContainer().clientWidth, H = M.getContainer().clientHeight, b = Math.min(p.bottom, H * 0.55);
-  return { top: Math.min(100, H * 0.12), bottom: b + 16, left: Math.min(p.left, W * 0.6) + 54, right: 76 };
+  return { top: Math.min(100, H * 0.12), bottom: b + 44, left: Math.min(p.left, W * 0.6) + 40, right: 84 };
 }
 /** Dark or light map, following the rest of the app. */
 export function setTheme(v) {
   const turned = dark !== v; dark = v; if (!M || !ready) return; if (turned) refreshSnow(); const p = (l, k, x) => M.setPaintProperty(l, k, x);
-  p("bg", "background-color", v ? "#2B333D" : "#E6EBF0");
-  p("topo", "raster-brightness-max", v ? 0.56 : 1); p("topo", "raster-saturation", v ? -0.92 : -0.45); p("topo", "raster-opacity", v ? 0.72 : 1); p("topo", "raster-contrast", v ? 0.1 : 0);
+  p("bg", "background-color", v ? "#2B333D" : "#F1EFEA");
+  p("topo", "raster-brightness-max", v ? 0.56 : 1); p("topo", "raster-saturation", v ? -0.92 : -0.3); p("topo", "raster-opacity", v ? 0.72 : 0.72); p("topo", "raster-contrast", v ? 0.1 : 0);
   p("shade", "hillshade-shadow-color", v ? "#0C1118" : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
   p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111");
 }
 export const locate = () => geo && geo.trigger();
 export const north = () => M && M.easeTo({ bearing: 0, duration: C().fade ? 300 : 0 });
 export const isOpen = () => !!M;
+export const bearing = () => (M ? M.getBearing() : 0);
 export const resize = () => M && M.resize();
 export function setSpots(s) { spots = s; drawPins(); }
 export function closeMap() { if (M) { M.remove(); M = null; geo = null; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; } }
@@ -229,11 +232,11 @@ export const periodSum = sumFor;
 function drawPins() {
   if (!M) return; pins.forEach((m) => m.remove()); pins = [];
   spots.forEach((s) => {
-    const b = document.createElement("button"); b.className = "pin" + (selected === s.p.id ? " sel" : "");
-    if (on.aval && s.danger && s.danger.today) { const d = document.createElement("i"); d.textContent = s.danger.n; d.style.background = s.danger.color; d.style.color = s.danger.fg; b.append(d); }
-    const t = document.createElement("span"); t.textContent = (selected === s.p.id ? s.p.name + "  " : "") + (s.f ? cm(sumFor(s.f)) : "—"); b.append(t); b.setAttribute("aria-label", s.p.name);
+    const b = document.createElement("button"); b.className = `pin ${s.p.kind}${selected === s.p.id ? " sel" : ""}`;
+    const v = s.f ? sumFor(s.f) : null, c = document.createElement("span"), t = document.createElement("small"); c.innerHTML = v == null ? "–" : `${v > 0 && v < 1 ? "<1" : Math.round(v)}<i>cm</i>`; t.textContent = s.p.name; b.append(c, t); b.setAttribute("aria-label", `${s.p.name}, ${cm(v)}`);
+    if (on.aval && s.danger && s.danger.today) { const d = document.createElement("em"); d.textContent = s.danger.n; d.style.background = s.danger.color; d.style.color = s.danger.fg; c.append(d); }
     b.addEventListener("click", (e) => { e.stopPropagation(); host.onPin(s.p); });
-    const m = new maplibregl.Marker({ element: b, anchor: "bottom", opacityWhenCovered: "0.9" }).setLngLat([s.p.lon, s.p.lat]).addTo(M); m.rank = selected === s.p.id ? 1e6 : s.f ? sumFor(s.f) : -1; pins.push(m);
+    const m = new maplibregl.Marker({ element: b, anchor: "center", opacityWhenCovered: "0.9" }).setLngLat([s.p.lon, s.p.lat]).addTo(M); m.rank = selected === s.p.id ? 1e6 : s.f ? sumFor(s.f) : -1; pins.push(m);
   });
   spreadPeaks();
 }
