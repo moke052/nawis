@@ -32,4 +32,6 @@ const rows = [["Ski Arena Szrenica", "", "Szklarska Poręba", "PL", 50.8, 15.5, 
 assert.deepEqual(find("szczyrk"), ["Szczyrk Mountain Resort"]); assert.deepEqual(find("PORĘBA szk"), ["Ski Arena Szrenica"]); assert.deepEqual(find("bialy"), ["Biały Jar"]); assert.deepEqual(find("  "), []); assert.deepEqual(find("xyz"), []);
 // A resort shows snow at the bottom, middle and top of its slopes.
 assert.deepEqual(K.readForecast(K.compactForecast(feed({}), 1207), Date.now(), Date.now(), 591).heights.map((x) => x.h), [590, 900, 1210]);
+// The forecast on screen counts when we say whether forecasts agree.
+assert.equal(K.agreement({ a: 29, b: 35, c: 42 }).level, "good"); const ag = K.agreement({ a: 29, b: 35, c: 42 }, 56); assert.equal(ag.level, "fair"); assert.equal(ag.hi, 56); assert.equal(K.agreement({ a: 29, b: 30 }, 90).level, "poor"); assert.equal(K.agreement({}, 5), null);
 console.log("rules: all passed");

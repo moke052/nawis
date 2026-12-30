@@ -28,7 +28,7 @@ const clock = (t) => new Date(t).toLocaleTimeString(K.lang(), { hour: "2-digit",
 function chart(id, f, ahead = 8) {
   const past = f.prev5.slice(-2), days = [...past, ...f.days.slice(0, ahead)], rg = S.rangesOf(id), top = Math.min(40, Math.max(20, ...days.map((d) => Math.max(d.snow, (rg[d.n] || [0, 0])[1])))), y = (v) => Math.min(100, v / top * 100);
   return `<div class="ch" style="--ten:${1000 / top}%">${days.map((d, i) => {
-    const now = i === past.length, was = i < past.length, m = !was && rg[d.n], wide = m && m[1] - m[0] >= 2, snow = Math.round(d.snow), sign = d.gust >= 60 ? ["wind", T(`gusts ${d.gust} km/h`, `porywy ${d.gust} km/h`)] : d.rain >= 1 ? ["drop", T(`rain ${Math.round(d.rain)} mm`, `deszcz ${Math.round(d.rain)} mm`)] : null;
+    const now = i === past.length, was = i < past.length, r = !was && rg[d.n], m = r && [Math.min(r[0], d.snow), Math.max(r[1], d.snow)], wide = m && m[1] - m[0] >= 2, snow = Math.round(d.snow), sign = d.gust >= 60 ? ["wind", T(`gusts ${d.gust} km/h`, `porywy ${d.gust} km/h`)] : d.rain >= 1 ? ["drop", T(`rain ${Math.round(d.rain)} mm`, `deszcz ${Math.round(d.rain)} mm`)] : null;
     return `<div class="${now ? "now" : was ? "was" : ""}" title="${K.shortDate(d)}: ${cm(d.snow)}${sign ? ", " + sign[1] : ""}"><b${snow ? "" : ' class="nil"'}>${snow}</b><span class="pl">${wide ? `<s style="bottom:${y(m[0])}%;height:${Math.max(4, y(m[1]) - y(m[0]))}%"></s>` : ""}${d.snow >= 0.5 ? `<i style="height:${Math.max(4, y(d.snow))}%"></i>` : ""}</span><small>${K.dayName(d).slice(0, 2)}</small><em>${sign ? ic(sign[0], sign[0]) : ""}</em></div>`;
   }).join("")}</div>`;
 }
@@ -40,10 +40,10 @@ function avalTag({ danger: d }) {
   return `<span class="st dg${d.today ? "" : " past"}" style="--dc:${d.color};--df:${d.fg}"><i>${d.today ? d.n : "?"}</i>${d.mine ? T("Avalanche danger, your entry", "Zagrożenie lawinowe, Twój wpis") : d.today ? T("Avalanche danger", "Zagrożenie lawinowe") : T("Old bulletin", "Stary biuletyn")}</span>`;
 }
 const states = (i) => `<div class="sts">${status(i.ready.level, i.ready.short)}${status(i.tour.level, `${T("Off-piste", "Poza trasą")}: ${i.tour.label.toLowerCase()}`)}${avalTag(i)}</div>`;
-function agreeHTML(id) {
-  const a = K.agreement(S.modelsOf(id)); if (!a) return "";
+function agreeHTML(id, f) {
+  const a = K.agreement(S.modelsOf(id), f.next120); if (!a) return "";
   const t = { good: T("Models agree", "Modele zgodne"), fair: T("Models differ a bit", "Modele trochę się różnią"), poor: T("Models disagree: low confidence", "Modele niezgodne: mała pewność") }[a.level];
-  return `<p class="ag">${status(a.level, t)}<span class="sub">${T(`${a.n} models: ${cm(a.lo)} to ${cm(a.hi)} in 5 days`, `${a.n} modele: od ${cm(a.lo)} do ${cm(a.hi)} w 5 dni`)}</span></p>`;
+  return `<p class="ag">${status(a.level, t)}<span class="sub">${T(`${a.n} forecasts: ${cm(a.lo)} to ${cm(a.hi)} in 5 days`, `${a.n} prognozy: od ${cm(a.lo)} do ${cm(a.hi)} w 5 dni`)}</span></p>`;
 }
 const five = (p, d) => `<div class="lv" role="group" aria-label="${T("Level in the bulletin", "Stopień w komunikacie")}">${[1, 2, 3, 4, 5].map((n) => `<button data-lv="${p.id}:${n}" class="${d && d.n === n ? "on" : ""}" style="--dc:${K.DANGER[n][2]};--df:${K.DANGER[n][3]}" aria-label="${n}, ${T(K.DANGER[n][0], K.DANGER[n][1])}">${n}</button>`).join("")}</div>`;
 function dangerHTML(p, d) {
@@ -131,7 +131,7 @@ function searchHTML() {
   const own = places.filter((p) => !p.temp && q.split(" ").every((w) => ` ${K.fold(p.name + " " + K.pick(p.region))}`.includes(" " + w))).map(info), ownRow = (i) => `<button class="row" data-d="${i.p.id}">${badge(i.p)}<span class="gr"><b>${esc(i.p.name)}</b><br><span class="sub">${esc(K.pick(i.p.region))}, ${Math.round(i.p.elev)}&nbsp;m</span></span>${i.f ? `<span class="tot"><b>${cm(i.f.next5)}</b><span class="sub">${T("in 5 days", "w 5 dni")}</span></span>` : ""}</button>`;
   const have = (name, lat, lon, km) => places.some((p) => !p.temp && K.km(p, { lat, lon }) < km && (km < 3 || K.fold(p.name) === K.fold(name)));
   shown = K.findResorts(S.resorts.rows, hay, query).filter((r) => !have(r[0], r[4], r[5], 5));
-  const now = found && found.q === query.trim() ? found : null, geo = (now && now.a) || [], pick = (k) => geo.map((x, n) => [x, n]).filter(([x]) => K.geoKind(x.feature_code) === k && !(k === "peak" && have(x.name, x.latitude, x.longitude, 1.5))).map(([x, n]) => foundRow(`data-i="${n}"`, k === "peak" ? "touring" : "find", x.name, [x.admin3 && K.fold(x.admin3) !== K.fold(x.name) ? x.admin3 : x.admin1, x.country].filter(Boolean).join(", "), x.elevation > -500 ? Math.round(x.elevation) : null));
+  const now = found && found.q === query.trim() ? found : null, geo = (now && now.a) || [], pick = (k) => geo.map((x, n) => [x, n]).filter(([x]) => K.geoKind(x.feature_code) === k && !(k === "peak" && have(x.name, x.latitude, x.longitude, 1.5))).map(([x, n]) => foundRow(`data-i="${n}"`, k === "peak" ? "touring" : "find", x.name, area(x), x.elevation > -500 ? Math.round(x.elevation) : null));
   const peaks = own.filter((i) => i.p.kind === "touring").map(ownRow).concat(pick("peak")), towns = pick("town"), lifts = own.filter((i) => i.p.kind === "resort").map(ownRow).concat(shown.map(resortRow));
   const state = q.length < 3 ? "" : !now || !now.a && !now.error ? `<p class="muted">${T("Searching peaks and towns…", "Szukam szczytów i miejscowości…")}</p>` : now.error ? `<p class="muted">${T("Peaks and towns couldn't be searched. Check your connection.", "Wyszukiwanie szczytów i miejscowości nie powiodło się. Sprawdź połączenie.")}</p><button class="btn" data-a="geo">${T("Try again", "Spróbuj ponownie")}</button>` : "";
   return searchBar() + box(R, lifts) + box(T("Peaks and touring", "Szczyty i skitury"), peaks) + box(T("Towns", "Miejscowości"), towns) + state + (now && now.a && !lifts.length && !peaks.length && !towns.length ? `<p>${T("Nothing found. Try the nearest town.", "Nic nie znaleziono. Spróbuj najbliższej miejscowości.")}</p>` : "") + credit;
@@ -144,7 +144,7 @@ function detailHTML(p) {
     + `<div class="acts">${p.temp ? act(`data-keep="${p.id}"`, "plus", T("Add", "Dodaj"), true) : act(`data-pack="${p.id}"`, saved ? "check" : "save", saved ? T("Saved", "Zapisane") : T("Offline", "Offline"), true)}<a class="act" href="${sv.url}" target="_blank" rel="noopener" title="${esc(sv.link)}">${ic("warn")}${T("Avalanches", "Lawiny")}</a>${rep ? act(`data-rep="${p.id}"`, "note", T("Report", "Relacja")) : ""}${act(`data-map="${p.id}"`, "map", T("Map", "Mapa"))}</div>`;
   if (!f) return h + `<div class="card">${T("No valid forecast. Connect to update.", "Brak ważnej prognozy. Połącz się, aby odświeżyć.")}</div><h2>${T("Avalanche danger", "Zagrożenie lawinowe")}</h2><div class="card">${dangerHTML(p, i.danger)}</div>${rescueHTML(p)}`;
   return h + `<dl class="strip">${[[T("Now", "Teraz"), `${wx(f.now.code)}${deg(f.now.temp)}`], [T("5 days", "5 dni"), cm(f.next5)], [T("Gusts, 12 h", "Porywy, 12 h"), `${maxGust(f)} km/h`], [T("0° level", "Poziom 0°"), f.now.freeze == null ? "—" : `${f.now.freeze} m`]].map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join("")}</dl>
-  <div class="card">${chart(p.id, f)}${agreeHTML(p.id)}</div>
+  <div class="card">${chart(p.id, f)}${agreeHTML(p.id, f)}</div>
   <h2>${T("Avalanche danger", "Zagrożenie lawinowe")}</h2><div class="card">${dangerHTML(p, i.danger)}</div>${signsHTML(p, f)}${rescueHTML(p)}
   ${gainHTML(f)}
   ${packHTML(p, f)}
@@ -161,7 +161,7 @@ function detailHTML(p) {
 function outlookHTML() {
   const groups = {}; places.filter((p) => !p.temp).map(info).filter((i) => i.f).forEach((i) => (groups[i.p.group || "custom"] ||= []).push(i));
   return searchBar() + segments() + section(`<span class="h2">${T("Next 5 days by region", "Najbliższe 5 dni wg regionu")}</span>`) + Object.keys(K.GROUPS).filter((g) => groups[g]).map((g) => {
-    const a = groups[g].sort((x, y) => y.f.next5 - x.f.next5), top = a[0], hi = top.f.next5, days = top.f.days, big = days.slice(0, 5).reduce((m, d) => (d.snow > m.snow ? d : m)), gust = days.slice(0, 5).reduce((m, d) => (d.gust > m.gust ? d : m)), dg = a.map((i) => i.danger).filter((d) => d && d.today).sort((x, y) => y.n - x.n)[0], ag = K.agreement(S.modelsOf(top.p.id));
+    const a = groups[g].sort((x, y) => y.f.next5 - x.f.next5), top = a[0], hi = top.f.next5, days = top.f.days, big = days.slice(0, 5).reduce((m, d) => (d.snow > m.snow ? d : m)), gust = days.slice(0, 5).reduce((m, d) => (d.gust > m.gust ? d : m)), dg = a.map((i) => i.danger).filter((d) => d && d.today).sort((x, y) => y.n - x.n)[0], ag = K.agreement(S.modelsOf(top.p.id), top.f.next120);
     const t = [hi >= 1 ? T(`Up to ${cm(hi)} in 5 days at ${top.p.name}, most on ${K.dayName(big, true)} (${cm(big.snow)}).`, `Do ${cm(hi)} w 5 dni: ${top.p.name}, najwięcej: ${K.dayName(big, true)} (${cm(big.snow)}).`) : T("No meaningful snow in the next 5 days.", "Bez istotnych opadów śniegu przez 5 dni.")];
     if (gust.gust >= 60) t.push(T(`Gusts near ${gust.gust} km/h on ${K.dayName(gust, true)}.`, `Porywy ok. ${gust.gust} km/h: ${K.dayName(gust, true)}.`));
     if (hi >= 1 && ag && ag.level === "poor") t.push(T("Models disagree, so check again later.", "Modele są niezgodne, sprawdź ponownie później."));
@@ -306,7 +306,8 @@ async function preview(x) {
   if (!Number.isFinite(p.elev)) { const h = await within(6000, X.heightAt(p.lat, p.lon)); if (h == null) return toast(T("The height of this place isn't known right now. Try again with a better connection.", "Nie znam teraz wysokości tego miejsca. Spróbuj przy lepszym zasięgu.")); p.elev = Math.round(h); }
   S.setTemp(p); openPlace(p.id); resume = back; update();
 }
-const fromGeo = (x) => ({ name: x.name, region: [x.admin3 && K.fold(x.admin3) !== K.fold(x.name) ? x.admin3 : x.admin1, x.country].filter(Boolean).join(", "), lat: x.latitude, lon: x.longitude, elev: x.elevation > -500 ? Math.max(0, x.elevation) : NaN, kind: "touring", cc: x.country_code });
+const area = (x) => [x.admin3 && K.fold(x.admin3) !== K.fold(x.name) ? x.admin3.replace(/^Gmina /, "") : x.admin1, x.country].filter(Boolean).join(", ");
+const fromGeo = (x) => ({ name: x.name, region: area(x), lat: x.latitude, lon: x.longitude, elev: x.elevation > -500 ? Math.max(0, x.elevation) : NaN, kind: "touring", cc: x.country_code });
 const fromResort = (r) => ({ name: r[0], region: [r[2], r[3] && K.country(r[3])].filter(Boolean).join(", "), lat: r[4], lon: r[5], elev: r[7], base: r[6], top: r[7], kind: "resort", cc: r[3] });
 const clearSearch = () => { query = ""; found = null; browse = false; resume = null; clearTimeout(typing); const q = $("#q"); if (q) { q.value = ""; q.blur(); } };
 function reportDialog(p) {

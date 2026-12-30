@@ -155,7 +155,7 @@ export function compactGrid(j) {
 /** `base`: bottom of the slopes, if known; then snow is worked out for the bottom, middle and top. */
 export function readForecast(c, at, now = Date.now(), base = null) {
   const nowS = now / 1000, n = c.T.length, days = [];
-  let cur = null, next24 = 0, next72 = 0, past72 = 0, last24 = 0, idx = -1, wx = 0, wy = 0, blow = 0, rain24 = 0, warm = null;
+  let cur = null, next24 = 0, next72 = 0, next120 = 0, past72 = 0, last24 = 0, idx = -1, wx = 0, wy = 0, blow = 0, rain24 = 0, warm = null;
   const heights = (base != null && base < c.e - 100 ? [base, (base + c.e) / 2, c.e].map((h) => Math.round(h / 10) * 10) : [600, 300, 0].map((d) => Math.round((c.e - d) / 50) * 50)).filter((h) => h > 0).map((h) => ({ h, next: 0, past: 0 }));
   const hours = [];
   for (let i = 0; i < n; i++) {
@@ -169,6 +169,7 @@ export function readForecast(c, at, now = Date.now(), base = null) {
     if (t <= nowS && t + 3600 > nowS) idx = i;
     if (t + 3600 > nowS && t < nowS + 86400) next24 += v.s;
     if (t + 3600 > nowS && t < nowS + 3 * 86400) next72 += v.s;
+    if (t + 3600 > nowS && t < nowS + 5 * 86400) next120 += v.s;
     if (t + 3600 <= nowS && t >= nowS - 86400) last24 += v.s;
     if (t + 3600 <= nowS && t >= nowS - 3 * 86400) past72 += v.s;
     // Same rain and snow, split again for lower ground: 10 mm of water = 7 cm of snow.
@@ -182,11 +183,12 @@ export function readForecast(c, at, now = Date.now(), base = null) {
   const today = Math.floor((nowS + c.off) / 86400), k = days.findIndex((d) => d.n === today);
   const ahead = days.slice(k, k + 10).filter((d, i) => i === 0 || d.len >= 12), prev5 = days.slice(Math.max(0, k - 5), k), sum = (a) => a.reduce((x, d) => x + d.snow, 0);
   return { at, elev: c.e, days: ahead, prev5, hours, now: hours[0], depth: c.d[idx], depth72: idx >= 72 && c.d[idx] != null && c.d[idx - 72] != null ? c.d[idx] - c.d[idx - 72] : null, heights, blow, rain24, warm, windFrom: wx || wy ? (Math.round(Math.atan2(wx, wy) / (Math.PI / 4)) + 8) % 8 : null, next24, last24, past72,
-    prev5Sum: sum(prev5), next72, next5: sum(ahead.slice(0, 5)), next6_10: sum(ahead.slice(5)) };
+    prev5Sum: sum(prev5), next72, next120, next5: sum(ahead.slice(0, 5)), next6_10: sum(ahead.slice(5)) };
 }
 
-export function agreement(models) {
-  const v = Object.values(models || {}); if (v.length < 2) return null;
+/** `main`: the forecast shown on screen. It can come from yet another, finer model, so it counts too. */
+export function agreement(models, main) {
+  const v = Object.values(models || {}); if (v.length < 2) return null; if (main != null) v.push(main);
   const lo = Math.min(...v), hi = Math.max(...v), d = hi - lo;
   const level = d <= 3 || d <= hi * 0.35 ? "good" : d <= 8 || d <= hi * 0.6 ? "fair" : "poor";
   return { lo, hi, n: v.length, level };
