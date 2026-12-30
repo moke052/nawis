@@ -56,7 +56,7 @@ with sync_playwright() as pw:
     pg.wait_for_function("navigator.serviceWorker.controller!==null")
     # ---------- no signal ----------
     off[0]=True; cx.set_offline(True); t0=dict(hits); pg.reload(); pg.wait_for_selector(".place .ch"); pg.wait_for_timeout(800)
-    ok("opens with no signal",True); ok("shows offline mark",pg.locator("text=Brak zasięgu").count()>0); ok("own place still there",pg.locator(".place:has-text('Livigno') .ch").count()==1)
+    ok("opens with no signal",True); ok("shows offline mark",pg.locator("text=Brak zasięgu").count()>0); pg.click("[data-set='kind:touring']"); ok("own place still there",pg.locator(".place:has-text('Livigno') .ch").count()==1); pg.click("[data-set='kind:resort']")
     pg.click(".ctl [data-a=sun]"); shot("sun_offline")
     pg.click("[data-set='kind:touring']"); pg.click(".place[data-d='t-gasienicowa']"); ok("friend report kept",pg.locator("text=Kuba").count()==1); shot("sun_detail"); pg.click(".acts [data-map]")
     pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); pg.click("[data-l=slope]") if False else None; pg.wait_for_timeout(3000); shot("map_offline")
