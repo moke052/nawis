@@ -19,10 +19,10 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 ## What it does
 
 - **Forecast for 10 days:** new snow, gusts and freezing level at the height you ski. Hatching in the chart shows how far three weather models disagree.
-- **Resorts and touring kept apart:** each place gets a snow-base status and a separate off-piste rating, such as powder, wind-affected or poor.
+- **Resorts and touring kept apart:** each place gets a snow-base status and a separate off-piste rating, such as deep fresh snow, wind-affected or poor.
 - **Snow map, flat or 3D:** new snow by height, slope angle, pistes, lifts, trails and huts.
 - **Works offline:** save the map, slopes and forecast within 12 km of a place before you leave.
-- **Sun mode:** black on white, with bigger text and buttons.
+- **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.
 - **Reports between friends:** send what you found outside as a link in any chat. Nothing is posted publicly.
 - **Polish stations and warnings:** current IMGW readings and official weather warnings.

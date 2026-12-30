@@ -56,6 +56,7 @@ with sync_playwright() as pw:
     pg.locator(".pin").first.dispatch_event("click"); pg.wait_for_selector(".where"); ok("pin opens its place",pg.locator(".pin.sel").count()==1); pg.go_back(); pg.wait_for_selector(".place")
     pg.click("#tabs [data-t=outlook]"); pg.wait_for_timeout(400); shot("outlook"); pg.click("#tabs [data-t=more]"); pg.wait_for_timeout(300); shot("more")
     pg.click("[data-a=add]"); pg.fill("#q","Livigno"); pg.click("#fs .main"); pg.click("#res [data-i]"); pg.click("[data-k=resort]"); pg.click("#fe .main"); pg.wait_for_selector("text=Livigno <x>"); pg.wait_for_timeout(2500); ok("own place gets a forecast",pg.locator(".place:has-text('Livigno') .ch").count()==1,f"weather calls {hits['meteo']}")
+    ok("glass on by default",pg.evaluate("document.documentElement.classList.contains('glass')")); pg.click("#tabs [data-t=more]"); pg.click("[data-set='perf:outdoor']"); ok("solid in outdoor mode",not pg.evaluate("document.documentElement.classList.contains('glass')")); pg.click("[data-set='perf:balanced']"); pg.click("#tabs [data-t=list]")
     pg.wait_for_function("navigator.serviceWorker.controller!==null")
     # ---------- no signal ----------
     off[0]=True; cx.set_offline(True); t0=dict(hits); pg.reload(); pg.wait_for_selector(".place .ch"); pg.wait_for_timeout(800)

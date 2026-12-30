@@ -187,8 +187,10 @@ addEventListener("resize", () => { put(height(snap)); X.resize(); });
 // ---------- render ----------
 function render(keep) {
   K.setLang(P.lang); root.lang = P.lang; root.classList.toggle("sun", P.sun); document.body.classList.toggle("outdoor", P.perf === "outdoor");
+  root.classList.toggle("glass", !P.sun && P.perf !== "outdoor" && !matchMedia("(prefers-reduced-transparency:reduce)").matches);
   places = S.allPlaces(); cache = {}; const y = view.scrollTop, dp = detail && places.find((p) => p.id === detail);
   view.innerHTML = dp ? detailHTML(dp) : tab === "outlook" ? outlookHTML() : tab === "more" ? moreHTML() : listHTML();
+  $("#head").replaceChildren(view.querySelector(".hd")); // stays put, so nothing scrolls behind it
   $("#tabs").innerHTML = `<div>${[["list", "peak", T("Places", "Miejsca")], ["outlook", "trend", T("Outlook", "Przegląd")], ["more", "sliders", T("More", "Więcej")]].map(([k, i, l]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}"${tab === k ? ' aria-current="page"' : ""}>${ic(i)}${l}</button>`).join("")}</div><button class="go${busy ? " busy" : ""}" data-a="refresh" aria-label="${T("Refresh", "Odśwież")}">${ic("refresh")}</button>`;
   mapUI(); X.setTheme(dark()); X.setSpots(places.map(info));
   view.scrollTop = keep ? y : 0;
