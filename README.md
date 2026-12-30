@@ -7,8 +7,8 @@
 *Nawis* is Polish for a snow cornice: the overhanging lip of snow that wind builds on a ridge.
 
 <p>
-  <img src="docs/places.jpg" height="430" alt="List of ski resorts with new snow, gusts, freezing level and a 10-day snowfall chart">
-  <img src="docs/map.jpg" height="430" alt="3D map of the Tatras coloured by new snow, with pistes, trails and peaks">
+  <img src="docs/places.jpg" width="250" alt="List of ski resorts with new snow, gusts, freezing level and a 10-day snowfall chart">
+  <img src="docs/map.jpg" width="560" alt="3D map of the Tatras coloured by new snow, with pistes, trails and peaks">
 </p>
 
 <sub>Screenshots from 30 December 2026. Weather: Open-Meteo. Map: © OpenStreetMap contributors, SRTM, © OpenTopoMap (CC BY-SA 3.0).</sub>
