@@ -375,7 +375,20 @@ dlg.addEventListener("click", (e) => { if (e.target === dlg) { const r = dlg.get
 addEventListener("online", () => { failed = false; update(); }); addEventListener("offline", () => render(true));
 let last = Date.now();
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - last > 10 * 60000) { last = Date.now(); if (dlg.open) return; render(true); update(); } });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// New version: the service worker fetches it in the background. Switch over at once if nobody is in the middle of something, otherwise offer it.
+if ("serviceWorker" in navigator) {
+  const had = !!navigator.serviceWorker.controller, born = Date.now(); let ready = false, used = false, checked = Date.now();
+  const busyNow = () => packing || dlg.open || detail || query || browse || X.following(), swap = () => location.reload();
+  ["pointerdown", "keydown"].forEach((n) => document.addEventListener(n, () => (used = true), { once: true }));
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!had || ready) return; ready = true; if (!busyNow() && (!used || document.hidden) && Date.now() - born < 60000) return swap();
+    const b = $("#fresh"); b.innerHTML = `${ic("refresh")}${T("New version, tap to update", "Nowa wersja, stuknij, aby odświeżyć")}`; b.hidden = false;
+  });
+  $("#fresh").addEventListener("click", swap);
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (ready && !packing && !X.following()) swap(); } else if (Date.now() - checked > 30 * 60000) { checked = Date.now(); r.update().catch(() => {}); }
+  })).catch(() => {});
+}
 // "Now" moves on, and a level you tapped in must be gone after midnight even if the app stays open.
 setInterval(() => { if (!document.hidden && !dlg.open && !drag && !busy && !packing && document.activeElement?.id !== "q") render(true); }, 5 * 60000);
 S.checkReports(cleanReport);

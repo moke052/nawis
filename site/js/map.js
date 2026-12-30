@@ -110,8 +110,8 @@ const snowTile = soft(async (z, x, y, ac) => {
         if (j !== lj) { lj = j; q = [bins(`${i}:${j}`), bins(`${i}:${j + 1}`), bins(`${i + 1}:${j}`), bins(`${i + 1}:${j + 1}`)]; }
         const W = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], h = Math.max(0, Math.min(NBIN - 1.001, E[r * N + c] / BIN)), b = Math.floor(h), f = h - b; let v = 0, ws = 0;
         for (let m = 0; m < 4; m++) if (q[m]) { ws += W[m]; v += W[m] * (q[m][b] * (1 - f) + q[m][b + 1] * f); }
-        if (ws < 0.25) continue;
-        const li = Math.min(320, Math.round(v / ws * 4)) * 4, k = (r * N + c) * 4; o[k] = LUT[li]; o[k + 1] = LUT[li + 1]; o[k + 2] = LUT[li + 2]; o[k + 3] = LUT[li + 3];
+        if (ws < 0.02) continue;
+        const li = Math.min(320, Math.round(v / ws * 4)) * 4, k = (r * N + c) * 4; o[k] = LUT[li]; o[k + 1] = LUT[li + 1]; o[k + 2] = LUT[li + 2]; o[k + 3] = LUT[li + 3] * ws; // fades out where the forecast points end, instead of a hard edge
       }
     }
   }), ac).then(png).then((data) => ({ data }));

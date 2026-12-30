@@ -95,6 +95,15 @@ with sync_playwright() as pw:
             chk("list"); pg.click("[data-a=sort]"); chk("sort"); pg.click("#dlg [data-a=close]"); pg.click(".seg [data-t=outlook]"); chk("outlook"); pg.click(".hd [data-t=more]"); chk("settings"); pg.click(".hd [data-t=list]"); pg.click(".seg [data-set='kind:touring']"); pg.click(".place[data-d=t-babia]"); chk("place"); pg.click(".acts [data-rep]"); chk("report"); pg.click("#dlg [data-a=close]")
             if pg.locator(".ctl [data-a=layers]").count() and pg.locator(".ctl [data-a=layers]").is_visible(): pg.click(".ctl [data-a=layers]"); chk("layers"); pg.click("#dlg [data-a=close]")
             ok(f"{w}x{h} {lang}{' big text' if z>1 else ''}",not badp and not pg.errs,"; ".join(badp[:4]+pg.errs[:1])); cx.close()
+    print("--- new versions")
+    import shutil; D=ROOT+"/up"
+    def release(n):
+        t=open(HERE+"/site/sw.js").read(); open(D+"/sw.js","w").write(re.sub(r"sc-shell-[0-9a-z]+",f"sc-shell-{n}",t)); h=open(HERE+"/site/index.html").read(); open(D+"/index.html","w").write(h.replace("<body",f"<body data-rel='{n}'",1))
+    shutil.rmtree(D,ignore_errors=True); shutil.copytree(HERE+"/site",D); release(1); V=U.replace("/nawis/","/up/"); rel=lambda pg:pg.evaluate("document.body.dataset.rel")
+    cx,pg=new(); pg.goto(V); ready(pg); pg.wait_for_function("navigator.serviceWorker.controller!==null"); pg.wait_for_timeout(1500); ok("first visit doesn't reload or nag",rel(pg)=="1" and pg.locator("#fresh").is_hidden())
+    release(2); pg.reload(); pg.wait_for_function("document.body&&document.body.dataset.rel==='2'",timeout=15000); ready(pg); pg.wait_for_timeout(2500); ok("a new version takes over by itself, once",rel(pg)=="2" and pg.locator("#fresh").is_hidden())
+    release(3); pg.reload(); pg.wait_for_selector(".place"); pg.fill("#q","rysy"); pg.wait_for_selector("#fresh:not([hidden])",timeout=15000); ok("not in the middle of a search: it offers instead",rel(pg)=="2" and pg.input_value("#q")=="rysy"); pg.screenshot(path="/tmp/s_fresh.png"); pg.click("#fresh"); pg.wait_for_function("document.body&&document.body.dataset.rel==='3'",timeout=15000); ok("tapping it updates",not pg.errs,str(pg.errs[:1]))
+    off[0]=True; cx.set_offline(True); pg.reload(); ready(pg); ok("still opens with no signal after updating",rel(pg)=="3"); off[0]=False; cx.close()
     print("--- endurance")
     cx,pg=new(); pg.goto(U); ready(pg); pg.wait_for_function("window.__map&&__map.loaded()",timeout=60000); cd=cx.new_cdp_session(pg); mem=lambda:(cd.send("HeapProfiler.collectGarbage"),pg.evaluate("performance.memory.usedJSHeapSize/1e6"),pg.evaluate("document.querySelectorAll('*').length"))[1:]
     pg.evaluate("document.querySelector('[data-set=\"kind:resort\"]').click()"); m0=mem()
