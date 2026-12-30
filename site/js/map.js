@@ -162,11 +162,21 @@ export async function openMap(o) {
     Object.keys(on).forEach((k) => setLayer(k, on[k])); set3d(is3d); drawPins();
     if (host.focus) select(host.focus, true);
     else { const near = spots.filter((s) => s.p.lat > 49 && s.p.lat < 49.9 && s.p.lon < 20.5 && s.p.lon > 18.5); if (near.length) { const b = new maplibregl.LngLatBounds(); near.forEach((s) => b.extend([s.p.lon, s.p.lat])); M.fitBounds(b, { padding: { top: 130, bottom: 260, left: 40, right: 60 }, duration: 0, maxZoom: 10.5 }); } }
-    loadGrid(host.focus).then((ch) => ch && refreshSnow());
+    loadGrid(host.focus).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   };
   M.on("style.load", setup); M.on("load", setup);
-  M.on("zoomend", () => peaks.forEach((m) => { m.getElement().style.display = M.getZoom() >= 11 ? "" : "none"; }));
+  M.on("moveend", spreadPeaks);
   M.on("click", () => host.onSelect(null)); M.on("error", () => {});
+}
+// Names in order of importance; one that would cover a pin or an earlier name stays hidden.
+function spreadPeaks() {
+  if (!M) return; const show = M.getZoom() >= 11, W = M.getContainer().clientWidth, H = M.getContainer().clientHeight;
+  const used = pins.map((m) => { const q = M.project(m.getLngLat()); return [q.x - 36, q.y - 36, q.x + 36, q.y + 2]; });
+  peaks.forEach((m) => {
+    const el = m.getElement(); let ok = show;
+    if (ok) { const q = M.project(m.getLngLat()), b = [q.x, q.y - 10, q.x + el.textContent.length * 7.4 + 6, q.y + 10]; ok = b[2] > 0 && b[0] < W && b[3] > 0 && b[1] < H && !used.some((u) => b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]); if (ok) used.push(b); }
+    el.style.display = ok ? "" : "none";
+  });
 }
 export function closeMap() { if (M) { M.remove(); M = null; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; } }
 export function setBase(b, silent) {
@@ -199,12 +209,13 @@ function drawPins() {
 export async function select(p, jump) {
   selected = p.id; drawPins(); host.onSelect(p);
   M.easeTo({ center: [p.lon, p.lat], zoom: Math.max(jump ? 12 : 11.5, M.getZoom()), offset: [0, -110], duration: jump || !C().fade ? 0 : 700 });
-  loadGrid(p).then((ch) => ch && refreshSnow());
+  loadGrid(p).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   if (lineId === p.id) return; const o = await osmLines(p.id); if (!M || selected !== p.id) return;
   lineId = p.id; peaks.forEach((m) => m.remove()); peaks = [];
   M.getSource("osm").setData({ type: "FeatureCollection", features: ((o && o.lines) || []).map(([k, g, c]) => ({ type: "Feature", properties: { k, g }, geometry: { type: "LineString", coordinates: c } })) });
-  ((o && o.points) || []).filter((x) => x[2]).sort((a, b) => (b[4] === "hut") - (a[4] === "hut") || b[3] - a[3]).slice(0, 22).forEach(([lon, lat, n, e, t]) => {
-    const d = document.createElement("div"); d.className = "peak" + (on.lines ? "" : " off"); d.textContent = `${t === "hut" ? "⌂" : "▲"} ${n}${e ? " " + e : ""}`; d.style.display = M.getZoom() >= 11 ? "" : "none";
+  ((o && o.points) || []).filter((x) => x[2]).sort((a, b) => (b[4] === "hut") - (a[4] === "hut") || b[3] - a[3]).slice(0, 60).forEach(([lon, lat, n, e, t]) => {
+    const d = document.createElement("div"); d.className = "peak" + (on.lines ? "" : " off"); d.textContent = `${t === "hut" ? "⌂" : "▲"} ${n}${e ? " " + e : ""}`;
     peaks.push(new maplibregl.Marker({ element: d, anchor: "left" }).setLngLat([lon, lat]).addTo(M));
   });
+  spreadPeaks();
 }

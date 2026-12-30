@@ -142,6 +142,7 @@ async function showMap() {
   mapUI();
   try {
     await X.openMap({ spots: places.map(info), focus: mapFocus, savePrefs: S.savePrefs,
+      onGrid: mapStatus,
       onSelect: (p) => { mapFocus = p; mapSheet(p); setSheet(p ? 265 : 150); mapStatus(); },
       onBase: (b) => { const e = $("#mbase"); if (e) e.textContent = { topo: "🗺", relief: "⛰" }[b]; }, on3d: (v) => { const e = $("#m3"); if (e) e.classList.toggle("on", v); } });
   } catch (e) { $("#mst").textContent = T("The map couldn't open.", "Nie udało się otworzyć mapy."); console.warn(e); }
