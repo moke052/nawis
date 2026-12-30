@@ -1,6 +1,8 @@
 name: Update Nawis
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]   # text changes need no new forecast
   workflow_dispatch:
   schedule:
     - cron: "17 4,10,16,20 * * *"   # UTC; 16:17 catches the evening avalanche bulletins

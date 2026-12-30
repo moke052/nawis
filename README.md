@@ -1,44 +1,105 @@
 # Nawis
 
-*Nawis* is Polish for a snow cornice.
+**Snow, wind and ski-touring conditions on your phone, even without signal.**
 
-Snow, avalanche and touring conditions for skiers. A web app for iPhone and Android that keeps working without signal.
+**[Open the app](https://moke052.github.io/nawis/)** · free · no ads · no accounts · English and Polish
 
-iPhone: open it in Safari, then Share → Add to Home Screen. Android: menu → Install app.
+*Nawis* is Polish for a snow cornice: the overhanging lip of snow that wind builds on a ridge.
 
-## Powder and wind alerts (optional)
+<p>
+  <img src="docs/places.jpg" height="430" alt="List of ski resorts with new snow, gusts, freezing level and a 10-day snowfall chart">
+  <img src="docs/map.jpg" height="430" alt="3D map of the Tatras coloured by new snow, with pistes, trails and peaks">
+</p>
 
-1. Invent a hard-to-guess topic name, for example `nawis-` plus random letters. Anyone who knows the name can read it and post to it.
-2. **Settings → Secrets and variables → Actions → New secret**: name `NTFY_TOPIC`, value your topic.
-3. Friends install the free **ntfy** app and subscribe to the same topic.
+<sub>Screenshots from 30 December 2026. Weather: Open-Meteo. Map: © OpenStreetMap contributors, SRTM, © OpenTopoMap (CC BY-SA 3.0).</sub>
 
-Alerts go out for 15 cm or more of new snow, or gusts of 90 km/h or more, within 3 days.
+## Why
 
-## How it works
+Phone signal is often weakest where you need the forecast most. Nawis loads one small forecast file, keeps it on your phone, and always shows how old it is. If a forecast has run out, the app says so instead of showing old numbers as new.
 
-- The app runs on each person's own phone. There are no accounts, no tracking and no server of ours. GitHub only hands out the files.
+It started as an iPhone script for one skier in Poland, so it covers Polish touring spots as well as resorts.
 
-- Four times a day GitHub runs `scripts/fetch-data.mjs`, which saves one small forecast file for everyone.
-- If a source fails, the old copy stays with its original time. When the shared forecast is over 12 hours old, each phone fetches its own.
-- `site/js/core.js` holds the places and all the snow rules. Edit `PLACES` there to add spots for everyone.
+## What it does
 
-## Before charging money
+- **Forecast for 10 days:** new snow, gusts and freezing level at the height you ski, with a comparison of three weather models.
+- **Resorts and touring kept apart:** each place gets a snow-base status and a separate off-piste rating, such as powder, wind-affected or poor.
+- **3D snow map:** new snow by height, slope angle, pistes, lifts, trails and huts.
+- **Works offline:** save the map, slopes and forecast within 12 km of a place before you leave.
+- **Sun mode:** black on white, with bigger text and buttons.
+- **Your own places:** search for any town, resort or peak.
+- **Reports between friends:** send what you found outside as a link in any chat. Nothing is posted publicly.
+- **Polish stations and warnings:** current IMGW readings and official weather warnings.
 
-Open-Meteo's free service is for non-commercial use only; a paid plan is needed once the app earns anything. Contact OpenTopoMap before using its tiles in a bigger project.
+### Places included
 
-## Contributing
+| Area | Places |
+|---|---|
+| Tatras | Kasprowy Wierch, Białka Tatrzańska, Hala Gąsienicowa, Dolina Pięciu Stawów, Kopa Kondracka, Rakoń & Wołowiec |
+| Beskidy and Gorce | Szczyrk, Babia Góra, Pilsko, Turbacz |
+| Bieszczady | Połonina Wetlińska, Tarnica & Halicz |
+| Karkonosze | Śnieżka & Kocioł Łomniczki, Śnieżne Kotły |
+| Abroad | Jasná, St. Anton, Val Thorens |
 
-Open an issue or a pull request. Good first ones: a new place in `PLACES`, a better translation, or a snow rule that didn't match what you saw outside.
-For a new place, look up its exact avalanche region at regions.avalanches.org; a wrong region shows the wrong danger level.
+## Install it
+
+- **iPhone:** open the [app](https://moke052.github.io/nawis/) in Safari, then Share → Add to Home Screen.
+- **Android:** open it in Chrome, then menu → Install app.
+- **Computer:** open it in any modern browser.
+
+Install first, then open a place and tap **Save for offline** on Wi-Fi.
 
 ## Safety
 
-Nawis is a planning aid with no warranty. It doesn't replace the official avalanche bulletin, training or your own judgement.
+**Nawis helps you plan. It does not tell you a slope is safe.** The off-piste rating describes the snow, not the avalanche danger.
+
+Avalanche levels are shown only for Tyrol, where the licence allows it. Everywhere else the app links to the official bulletin, so read that before you go. Nawis is unofficial, comes with no warranty, and is not connected with TOPR, GOPR, IMGW or any avalanche service.
+
+## How it works
+
+```
+Open-Meteo, IMGW, avalanche.report, OpenStreetMap
+        │  GitHub Actions, four times a day
+        ▼
+one small data file on GitHub Pages
+        │
+        ▼
+the app on your phone, which keeps its own copy
+```
+
+- There is no server of ours. The app is plain JavaScript with no build step, and the only library is MapLibre for the map.
+- If a source fails, the last good copy stays, with its original time.
+- If the shared forecast is over 12 hours old, each phone fetches its own.
+- Rain and snow are recalculated for each height, so a valley and a ridge get different numbers.
+
+| Path | What is in it |
+|---|---|
+| `site/js/core.js` | Places, snow rules and ratings |
+| `site/js/map.js` | The 3D map and its layers |
+| `site/js/store.js` | Saved data and offline maps |
+| `site/js/app.js` | Screens |
+| `scripts/fetch-data.mjs` | The job that collects the data |
+| `test/` | Browser tests with simulated weather |
+
+To run your own copy, set up powder alerts or run the tests, see [docs/HOSTING.md](docs/HOSTING.md).
+
+## Privacy
+
+There are no accounts, ads or tracking. Your settings, places and reports stay on your phone. The services that deliver data can see your IP address, as with any website.
+
+## Contributing
+
+Issues and pull requests are welcome, in English or Polish. Good first ones:
+
+- a rating that didn't match what you saw outside
+- a new touring spot in `PLACES` (`site/js/core.js`)
+- a better translation
+
+For a new place, look up its exact region at [regions.avalanches.org](https://regions.avalanches.org). A wrong region would show the wrong danger level.
 
 ## Licence
 
-Copyright (C) 2026 Nawis contributors. The code is free software under the GNU General Public License, version 3 or later (see `LICENSE`): you may use, change and share it, and if you distribute a changed version you must share its source under the same licence. It comes with no warranty. The data is not ours and keeps its own terms; see `DATA-SOURCES.md`.
+The code is [GPL-3.0-or-later](LICENSE): use, change and share it, but keep changed versions you distribute open under the same licence. The data belongs to its sources and keeps its own terms, listed in [DATA-SOURCES.md](DATA-SOURCES.md).
 
-## Tests
+---
 
-`python3 test/browser.py` uses simulated weather. Create it first with `FAST=1 MOCK=1 SITE_URL=https://site.test/x node --import ./test/mock.mjs scripts/fetch-data.mjs`, and delete `site/data` afterwards.
+**Po polsku:** Nawis pokazuje świeży śnieg, wiatr i warunki skiturowe w Tatrach, Beskidach, Bieszczadach, Karkonoszach i kilku ośrodkach za granicą. Działa bez zasięgu, bez reklam i bez konta. [Otwórz aplikację](https://moke052.github.io/nawis/). Aplikacja nie zastępuje komunikatu lawinowego ani własnej oceny sytuacji.
