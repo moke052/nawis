@@ -28,7 +28,8 @@ const engine = (() => {
       w.onerror = () => { clearTimeout(t); ok(null); wait.forEach((p) => p[1](new Error("worker"))); wait.clear(); };
     } catch { ok(null); }
   }));
-  return async (q, move = []) => { const w = await able(); if (!w) return (await local()).handle(q); return new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); w.postMessage({ ...q, id }, move); }); };
+  const ask = async (q, move) => { const w = await able(); if (!w) return (await local()).handle(q); return new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); w.postMessage({ ...q, id }, move); }); };
+  return async (q, move = []) => { const r = await ask(q, move); return r && r.px ? createImageBitmap(new ImageData(new Uint8ClampedArray(r.px), r.N, r.N)) : r; };
 })();
 const ZMAX = 12, bufs = new Map(), heard = new Map();
 const trim = (m, max, gone) => { while (m.size > max) { const k = m.keys().next().value; m.delete(k); if (gone) gone(k); } };
@@ -98,7 +99,6 @@ async function demTile(params) {
 let libP = null;
 const lib = () => libP || (libP = new Promise((res, rej) => {
   if (window.maplibregl) return res();
-  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "vendor/maplibre-gl-4.7.1.css"; document.head.append(l);
   const s = document.createElement("script"); s.src = "vendor/maplibre-gl-4.7.1.js"; s.onload = () => { maplibregl.addProtocol("snow", snowTile); maplibregl.addProtocol("slope", slopeTile); maplibregl.addProtocol("dem", demTile); Object.entries(Base.protocols).forEach(([k, f]) => maplibregl.addProtocol(k, f)); res(); }; s.onerror = () => { libP = null; rej(new Error("map")); }; document.head.append(s);
 }));
 const snowURL = () => `snow://{z}/{x}/{y}?${period}${ver}`;
@@ -148,7 +148,7 @@ export async function openMap(o) {
     loadGrid(host.focus).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   };
   M.on("style.load", setup); M.on("load", setup);
-  M.on("moveend", spread); if (host.bar) { let own = false; M.on("idle", () => { if (own) { own = false; return; } own = true; tint(); }); } pace();
+  M.on("moveend", spread); if (host.bar) { let at = 0; const look = () => { at = performance.now(); tint(); }; M.on("idle", look); M.on("render", () => { if (!M.isMoving() && performance.now() - at > 600) look(); }); } pace(); // render: with a weak signal the map may never be done
   M.on("click", (e) => { if (held) { held = false; return; } const r = resortAt(e.point); if (r != null) host.onResort(r); else host.onEmpty(); });
   hold(); M.on("error", (e) => { if (!M.isStyleLoaded() && !ready) console.error(e.error && e.error.message); });
 }
@@ -176,14 +176,11 @@ function room() {
 }
 // ---- the strip behind the phone's clock and battery ----
 let sky = "";
-/** Reads the colour of the map's upper edge and gives it to the status bar, so the bar looks like part of the map. */
+/** Reads the colour of the map's upper edge and gives it to the status bar, so the bar looks like part of the map. Works only right after the map has drawn. */
 function tint() {
-  M.once("render", () => {
-    if (!M) return; const c = M.getCanvas(), g = c.getContext("webgl2") || c.getContext("webgl"); if (!g) return; const w = c.width, h = 6, d = new Uint8Array(w * h * 4); g.readPixels(0, c.height - h, w, h, g.RGBA, g.UNSIGNED_BYTE, d);
-    const s = [0, 0, 0]; let n = 0; for (let i = 0; i < d.length; i += 28) { if (d[i + 3] < 200) continue; n++; s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } if (!n) return;
-    const v = `rgb(${s.map((x) => Math.round(x / n / 3) * 3).join(", ")})`; if (v !== sky) { sky = v; host.onSky(v); }
-  });
-  M.triggerRepaint();
+  if (!M) return; const c = M.getCanvas(), g = c.getContext("webgl2") || c.getContext("webgl"); if (!g) return; const w = c.width, h = 6, d = new Uint8Array(w * h * 4); g.readPixels(0, c.height - h, w, h, g.RGBA, g.UNSIGNED_BYTE, d);
+  const s = [0, 0, 0]; let n = 0; for (let i = 0; i < d.length; i += 28) { if (d[i + 3] < 200) continue; n++; s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } if (!n) return;
+  const v = `rgb(${s.map((x) => Math.round(x / n / 3) * 3).join(", ")})`; if (v !== sky) { sky = v; host.onSky(v); }
 }
 // ---- smooth movement on slower phones ----
 /** Times the frames while the map moves. A phone that can't keep up gets plain panels instead of frosted glass until the map stops. */

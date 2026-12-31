@@ -28,6 +28,7 @@ node test/fuzz.mjs
 pip install mapbox-vector-tile   # once, for the stand-in map
 python3 test/browser.py
 python3 test/stress.py
+xvfb-run -a dbus-run-session -- python3 test/webkit.py   # Safari's engine; first: apt-get install webkit2gtk-driver xvfb dbus-x11
 ```
 
 Afterwards delete `latest.json`, `grid.json` and `osm/` from `site/data`, so simulated weather can't be mistaken for real.

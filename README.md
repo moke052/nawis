@@ -84,7 +84,7 @@ the app on your phone, which keeps its own copy
 | `site/js/app.js` | Screens and the sheet |
 | `site/js/icons.js` | Line icons |
 | `scripts/fetch-data.mjs` | The job that collects the data |
-| `test/` | Browser tests with simulated weather |
+| `test/` | Tests in Chrome and in WebKit, Safari's engine, with simulated weather |
 
 To run your own copy, set up powder alerts or run the tests, see [docs/HOSTING.md](docs/HOSTING.md).
 

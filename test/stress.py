@@ -105,8 +105,8 @@ with sync_playwright() as pw:
     print("--- new versions")
     import shutil; D=ROOT+"/up"
     def release(n):
-        t=open(HERE+"/site/sw.js").read(); open(D+"/sw.js","w").write(re.sub(r"sc-shell-[0-9a-z]+",f"sc-shell-{n}",t)); h=open(HERE+"/site/index.html").read(); open(D+"/index.html","w").write(h.replace("<body",f"<body data-rel='{n}'",1))
-    shutil.rmtree(D,ignore_errors=True); shutil.copytree(HERE+"/site",D); release(1); V=U.replace("/nawis/","/up/"); rel=lambda pg:pg.evaluate("document.body.dataset.rel")
+        shutil.rmtree(D,ignore_errors=True); shutil.copytree(HERE+"/site",D); h=open(D+"/index.html").read(); open(D+"/index.html","w").write(h.replace("<body",f"<body data-rel='{n}'",1)); subprocess.run(["node",HERE+"/scripts/stamp.mjs",D,str(n)],check=True,stdout=subprocess.DEVNULL)
+    release(1); V=U.replace("/nawis/","/up/"); rel=lambda pg:pg.evaluate("document.body.dataset.rel")
     cx,pg=new(); pg.goto(V); ready(pg); pg.wait_for_function("navigator.serviceWorker.controller!==null"); pg.wait_for_timeout(1500); ok("first visit doesn't reload or nag",rel(pg)=="1" and pg.locator("#fresh").is_hidden())
     release(2); pg.reload(); pg.wait_for_function("document.body&&document.body.dataset.rel==='2'",timeout=15000); ready(pg); pg.wait_for_timeout(2500); ok("a new version takes over by itself, once",rel(pg)=="2" and pg.locator("#fresh").is_hidden())
     release(3); pg.reload(); pg.wait_for_selector(".place"); pg.fill("#q","rysy"); pg.wait_for_selector("#fresh:not([hidden])",timeout=15000); ok("not in the middle of a search: it offers instead",rel(pg)=="2" and pg.input_value("#q")=="rysy"); pg.screenshot(path="/tmp/s_fresh.png"); pg.click("#fresh"); pg.wait_for_function("document.body&&document.body.dataset.rel==='3'",timeout=15000); ok("tapping it updates",not pg.errs,str(pg.errs[:1]))

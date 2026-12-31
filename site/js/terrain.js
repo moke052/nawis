@@ -22,7 +22,7 @@ function heights({ z, x, y, from: [sz, sx, sy], N }) {
   }
   return out;
 }
-const bitmap = (o, N) => createImageBitmap(new ImageData(o, N, N));
+const bitmap = (o, N) => ({ px: o.buffer, N }); // map.js turns it into a picture; a picture made here can reach Safari's page with rubbish in it
 function slope(q) {
   const { z, y, N } = q, E = heights(q), o = new Uint8ClampedArray(N * N * 4), lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z))), px = 40075016.686 * Math.cos(lat) / (N * 2 ** z);
   const T = SLOPE.map(([a, b, c]) => [Math.tan(a / 57.2958) ** 2, b > 90 ? Infinity : Math.tan(b / 57.2958) ** 2, c]), low = T[0][0]; // compare squares, so no root or arctangent per pixel

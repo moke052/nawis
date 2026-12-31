@@ -30,8 +30,8 @@ jobs:
           SKI_FRESH: ${{ steps.ski.outputs.cache-hit }}
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      # A new app version gets a new cache name, so phones update all files together.
-      - run: sed -i "s/sc-shell-[0-9a-z]*\"/sc-shell-${GITHUB_SHA::8}\"/" site/sw.js
+      # Every app version gets its own file addresses and checksums, so phones never mix two versions.
+      - run: node scripts/stamp.mjs site "${GITHUB_SHA::8}"
       - uses: actions/upload-pages-artifact@v5
         with: { path: site }
       # A fresh upload can take a moment to appear in GitHub's list, so wait, then retry once.
