@@ -12,7 +12,7 @@ const MODES = {
   max: { pr: devicePixelRatio || 2, d3: true, snow: 512, slope: 512, snowMax: 12, fade: 250, cache: 300, dem: 32, jobs: 3 },
 };
 const C = () => MODES[prefs.perf] || MODES.balanced;
-let M = null, host = null, spots = [], period = "72h", is3d = false, dark = false, dot = null, follow = false, selected = null, ver = 0, pins = [], peaks = [], binCache = {}, ready = false, lineId = null;
+let M = null, host = null, spots = [], period = "72h", is3d = false, dark = false, dot = null, follow = false, selected = null, ver = 0, pins = [], binCache = {}, ready = false, lineId = null;
 const on = { snow: true, slope: false, lines: true, aval: true, resorts: true };
 export const layers = on;
 export const getPeriod = () => period;
@@ -98,8 +98,8 @@ async function demTile(params) {
 let libP = null;
 const lib = () => libP || (libP = new Promise((res, rej) => {
   if (window.maplibregl) return res();
-  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "vendor/maplibre-gl.css"; document.head.append(l);
-  const s = document.createElement("script"); s.src = "vendor/maplibre-gl.js"; s.onload = () => { maplibregl.addProtocol("snow", snowTile); maplibregl.addProtocol("slope", slopeTile); maplibregl.addProtocol("dem", demTile); Object.entries(Base.protocols).forEach(([k, f]) => maplibregl.addProtocol(k, f)); res(); }; s.onerror = () => { libP = null; rej(new Error("map")); }; document.head.append(s);
+  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "vendor/maplibre-gl-4.7.1.css"; document.head.append(l);
+  const s = document.createElement("script"); s.src = "vendor/maplibre-gl-4.7.1.js"; s.onload = () => { maplibregl.addProtocol("snow", snowTile); maplibregl.addProtocol("slope", slopeTile); maplibregl.addProtocol("dem", demTile); Object.entries(Base.protocols).forEach(([k, f]) => maplibregl.addProtocol(k, f)); res(); }; s.onerror = () => { libP = null; rej(new Error("map")); }; document.head.append(s);
 }));
 const snowURL = () => `snow://{z}/{x}/{y}?${period}${ver}`;
 const raster = (url, max, attribution) => ({ type: "raster", tiles: [url], tileSize: 256, maxzoom: max, attribution });
@@ -117,7 +117,7 @@ export async function openMap(o) {
       topo: raster("https://tile.opentopomap.org/{z}/{x}/{y}.png", 17, "© OpenStreetMap, OpenTopoMap (CC-BY-SA)"),
       dem: d, hs: { ...d }, osm: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "© OpenStreetMap" },
       slope: { type: "raster", tiles: ["slope://{z}/{x}/{y}"], tileSize: 512, minzoom: 9, maxzoom: ZMAX },
-      ski: Base.skiSource, all: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+      ski: Base.skiSource, all: { type: "geojson", data: { type: "FeatureCollection", features: [] } }, tops: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       snow: { type: "raster", tiles: [snowURL()], tileSize: 512, minzoom: 5, maxzoom: c.snowMax, attribution: "Open-Meteo · Mapterhorn" } },
     layers: [
       { id: "bg", type: "background", paint: { "background-color": "#E9EEF4" } },
@@ -138,7 +138,7 @@ export async function openMap(o) {
   M.on("zoom", sizeMe); M.on("dragstart", () => setFollow(false));
   M.on("rotate", () => host.onRotate(M.getBearing()));
   const setup = () => {
-    if (ready || !M) return; ready = true; M.addImage("peak", Base.peakIcon(), { pixelRatio: 2 }); M.addImage("resort", Base.resortIcon(), { pixelRatio: 2 }); showResorts();
+    if (ready || !M) return; ready = true; M.addImage("peak", Base.peakIcon(), { pixelRatio: 2 }); M.addImage("resort", Base.resortIcon(), { pixelRatio: 2 }); M.addImage("hut", Base.hutIcon(), { pixelRatio: 2 }); showResorts();
     setBase(navigator.onLine === false && prefs.base === "topo" ? "map" : prefs.base, true); // the topo map can't be saved for offline
     Object.keys(on).forEach((k) => setLayer(k, on[k])); set3d(is3d); drawPins();
     setTheme(dark); drawMe(); if (Gps.on()) Gps.start(); else if (prefs.gps !== false && prefs.perf !== "outdoor") Gps.allowed().then((y) => y && M && Gps.start());
@@ -148,38 +148,53 @@ export async function openMap(o) {
     loadGrid(host.focus).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   };
   M.on("style.load", setup); M.on("load", setup);
-  M.on("moveend", spreadPeaks);
+  M.on("moveend", spread); if (host.bar) { let own = false; M.on("idle", () => { if (own) { own = false; return; } own = true; tint(); }); } pace();
   M.on("click", (e) => { if (held) { held = false; return; } const r = resortAt(e.point); if (r != null) host.onResort(r); else host.onEmpty(); });
   hold(); M.on("error", (e) => { if (!M.isStyleLoaded() && !ready) console.error(e.error && e.error.message); });
 }
-// Names in order of importance; one that would cover a pin or an earlier name stays hidden.
-function spreadPeaks() {
+// Pins and their names in order of importance; one that would cover another, or sit under the buttons, waits until there is room.
+function spread() {
   if (!M) return;
   // Pins first: the picked one, then the most snow. One that would overlap waits until you zoom in.
-  const hit = (a, u) => a[0] < u[2] && a[2] > u[0] && a[1] < u[3] && a[3] > u[1], order = pins.slice().sort((a, b) => b.rank - a.rank), used = [];
+  const hit = (a, u) => a[0] < u[2] && a[2] > u[0] && a[1] < u[3] && a[3] > u[1], order = pins.slice().sort((a, b) => b.rank - a.rank), used = [], under = host.covers();
   order.forEach((m) => {
     const el = m.getElement(), q = m.at = M.project(m.getLngLat()), up = el.matches(".sel") ? 66 : 20, b = [q.x - 21, q.y - up, q.x + 21, q.y + (up > 20 ? 6 : 20)], ok = !used.some((u) => hit(b, u));
     el.style.visibility = ok ? "" : "hidden"; if (ok) used.push(b);
   });
   // Then their names, where there is room.
-  order.forEach((m) => { const el = m.getElement(), l = el.lastElementChild, w = l.textContent.length * 3.7 + 4, q = m.at, dy = el.matches(".sel") ? 8 : 21, b = [q.x - w, q.y + dy, q.x + w, q.y + dy + 16], ok = el.style.visibility !== "hidden" && (el.matches(".sel") || !used.some((u) => hit(b, u))); l.style.display = ok ? "" : "none"; if (ok) used.push(b); });
-  const show = M.getZoom() >= 11, W = M.getContainer().clientWidth, H = M.getContainer().clientHeight;
-  peaks.forEach((m) => {
-    const el = m.getElement(); let ok = show;
-    if (ok) { const q = M.project(m.getLngLat()), b = [q.x, q.y - 10, q.x + el.textContent.length * 7.4 + 6, q.y + 10]; ok = b[2] > 0 && b[0] < W && b[3] > 0 && b[1] < H && !used.some((u) => hit(b, u)); if (ok) used.push(b); }
-    el.style.display = ok ? "" : "none"; m.shown = ok;
-  });
+  order.forEach((m) => { const el = m.getElement(), l = el.lastElementChild, w = l.textContent.length * 3.7 + 4, q = m.at, dy = el.matches(".sel") ? 8 : 21, b = [q.x - w, q.y + dy, q.x + w, q.y + dy + 16], ok = el.style.visibility !== "hidden" && (el.matches(".sel") || !used.some((u) => hit(b, u)) && !under.some((u) => hit(b, u))); l.style.display = ok ? "" : "none"; if (ok) used.push(b); });
   // Tell the background map where our pins and names are, so its own names make way.
   const spot = (m, t, a, o, p) => ({ type: "Feature", properties: { t, a, o, p }, geometry: { type: "Point", coordinates: m.getLngLat().toArray() } }), keep = [];
   pins.forEach((m) => { const el = m.getElement(); if (el.style.visibility === "hidden") return; keep.push(spot(m, "o", "center", [0, el.matches(".sel") ? -2.4 : 0], 18)); if (el.lastElementChild.style.display !== "none") keep.push(spot(m, el.lastElementChild.textContent, "top", [0, el.matches(".sel") ? 0.7 : 1.6], 3)); });
   if (dot) keep.push(spot(dot.top, "o", "center", [0, 0], 18));
-  peaks.forEach((m) => { if (m.shown && on.lines) keep.push(spot(m, m.getElement().textContent.slice(2), "left", [1, 0], 3)); });
   const s = ready && M.getSource("keep"); if (s) s.setData({ type: "FeatureCollection", features: keep });
 }
 // Free part of the map, so the sheet never covers what was picked.
 function room() {
   const p = host.pad(), W = M.getContainer().clientWidth, H = M.getContainer().clientHeight, b = Math.min(p.bottom, H * 0.55);
   return { top: Math.min(100, H * 0.12), bottom: b + 44, left: Math.min(p.left, W * 0.6) + 40, right: 84 };
+}
+// ---- the strip behind the phone's clock and battery ----
+let sky = "";
+/** Reads the colour of the map's upper edge and gives it to the status bar, so the bar looks like part of the map. */
+function tint() {
+  M.once("render", () => {
+    if (!M) return; const c = M.getCanvas(), g = c.getContext("webgl2") || c.getContext("webgl"); if (!g) return; const w = c.width, h = 6, d = new Uint8Array(w * h * 4); g.readPixels(0, c.height - h, w, h, g.RGBA, g.UNSIGNED_BYTE, d);
+    const s = [0, 0, 0]; let n = 0; for (let i = 0; i < d.length; i += 28) { if (d[i + 3] < 200) continue; n++; s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } if (!n) return;
+    const v = `rgb(${s.map((x) => Math.round(x / n / 3) * 3).join(", ")})`; if (v !== sky) { sky = v; host.onSky(v); }
+  });
+  M.triggerRepaint();
+}
+// ---- smooth movement on slower phones ----
+/** Times the frames while the map moves. A phone that can't keep up gets plain panels instead of frosted glass until the map stops. */
+function pace() {
+  let slow = Math.min(prefs.slow || 0, 3), first = true, last = 0, gaps = [], moving = false;
+  const tick = (t) => { if (!moving) return; if (last) gaps.push(t - last); last = t; requestAnimationFrame(tick); };
+  M.on("movestart", (e) => { if (moving) return; moving = true; last = 0; gaps = []; if (slow >= 2 && !first) host.calm(true); requestAnimationFrame(tick); });
+  M.on("moveend", () => {
+    if (!moving) return; moving = false; host.calm(false); if (gaps.length < 14) return; const mid = gaps.slice(3).sort((a, b) => a - b)[Math.floor((gaps.length - 3) / 2)], calm = slow >= 2 && !first; first = false;
+    if (!calm) { const was = slow; slow = Math.max(0, Math.min(3, slow + (mid > 24 ? 1 : -1))); if (slow !== was) { prefs.slow = slow; host.savePrefs(); } }
+  });
 }
 // ---- every ski resort: tap a name for its forecast, hold it to add the resort ----
 let resorts = [], skip = new Set(), held = false;
@@ -240,7 +255,7 @@ export const bearing = () => (M ? M.getBearing() : 0);
 export const resize = () => M && M.resize();
 let drawn = "";
 export function setSpots(s) { spots = s; const k = JSON.stringify([period, selected, !!dot, on.aval, s.map((x) => [x.p.id, x.p.name, x.p.kind, x.p.lat, x.p.lon, x.f && Math.round(sumFor(x.f) * 10), x.danger && [x.danger.n, x.danger.today]])]); if (k === drawn && pins.length) return; drawn = k; drawPins(); }
-export function closeMap() { if (M) { M.remove(); M = null; dot = null; follow = false; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; drawn = ""; held = false; } }
+export function closeMap() { if (M) { M.remove(); M = null; dot = null; follow = false; window.__map = null; pins = []; lineId = null; selected = null; ready = false; jobs.length = 0; drawn = ""; held = false; } }
 export function setBase(b, silent) {
   if (!silent) { prefs.base = b; host.savePrefs(); }
   base = b; if (!M || !ready) return b;
@@ -252,7 +267,7 @@ export function set3d(v) { is3d = prefs.d3 = v; host.savePrefs(); if (!M || !rea
 export const toggle3d = () => set3d(!is3d);
 export function setLayer(k, v) {
   on[k] = v; if (!M || !ready) return;
-  if (k === "lines") { ["trail", "tour", "case", "piste", "lift", ...Base.skiIds].forEach((l) => M.setLayoutProperty(l, "visibility", v ? "visible" : "none")); peaks.forEach((m) => m.getElement().classList.toggle("off", !v)); }
+  if (k === "lines") { ["trail", "tour", "case", "piste", "lift", ...Base.skiIds].forEach((l) => M.setLayoutProperty(l, "visibility", v ? "visible" : "none")); M.setLayoutProperty("o-peak", "visibility", v ? "visible" : "none"); }
   else if (k === "resorts") M.setLayoutProperty("r-all", "visibility", v ? "visible" : "none");
   else if (k === "aval") drawPins(); else M.setLayoutProperty(k, "visibility", v ? "visible" : "none");
 }
@@ -271,7 +286,7 @@ function drawPins() {
     const m = new maplibregl.Marker({ element: b, anchor: "center", opacityWhenCovered: "0.9" }).setLngLat([s.p.lon, s.p.lat]).addTo(M); m.rank = selected === s.p.id ? 1e6 : s.f ? sumFor(s.f) : -1; pins.push(m);
   });
   if (ready) Base.without(M, spots.map((s) => s.p.name));
-  spreadPeaks();
+  spread();
 }
 export async function focus(p, jump) {
   selected = p ? p.id : null; if (!M || !ready) return; drawPins(); if (!p) return;
@@ -281,11 +296,7 @@ export async function focus(p, jump) {
   M.easeTo({ center: [c.lon, c.lat], zoom: z, offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: jump || far || !C().fade ? 0 : 500 });
   loadGrid(p).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   if (lineId === p.id) return; const o = await osmLines(p.near || p.id); if (!M || selected !== p.id) return;
-  lineId = p.id; peaks.forEach((m) => m.remove()); peaks = [];
+  lineId = p.id;
   M.getSource("osm").setData({ type: "FeatureCollection", features: ((o && o.lines) || []).filter(([k]) => k === "t" || !ski.at).map(([k, g, c]) => ({ type: "Feature", properties: { k, g }, geometry: { type: "LineString", coordinates: c } })) });
-  ((o && o.points) || []).filter((x) => x[2]).sort((a, b) => (b[4] === "hut") - (a[4] === "hut") || b[3] - a[3]).slice(0, 60).forEach(([lon, lat, n, e, t]) => {
-    const d = document.createElement("div"); d.className = "peak" + (on.lines ? "" : " off"); d.textContent = `${t === "hut" ? "⌂" : "▲"} ${n}${e ? " " + e : ""}`;
-    peaks.push(new maplibregl.Marker({ element: d, anchor: "left" }).setLngLat([lon, lat]).addTo(M));
-  });
-  spreadPeaks();
+  M.getSource("tops").setData({ type: "FeatureCollection", features: ((o && o.points) || []).filter((x) => x[2]).map(([lon, lat, n, e, t]) => ({ type: "Feature", properties: { n: e ? `${n}\n${e} m` : n, e, i: t === "hut" ? "hut" : "peak" }, geometry: { type: "Point", coordinates: [lon, lat] } })) });
 }

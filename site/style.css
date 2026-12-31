@@ -96,8 +96,11 @@ dialog.low{margin:auto auto 8px;width:calc(100vw - 16px);max-height:64dvh}dialog
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + var(--b));background:var(--fg);color:var(--ground);padding:12px 20px;border-radius:24px;font-weight:600;z-index:50;width:max-content;max-width:90vw;text-align:center}
 
 /* map */
-#map{position:fixed;inset:0;background:var(--ground)}#gl{position:absolute;inset:0}
-#map::after{content:"";position:absolute;inset:0 0 auto;height:calc(var(--t) + 6px);background:linear-gradient(#0009,#0000);pointer-events:none}
+/* iOS paints its status bar in the background colour of a full-width fixed box at the top. #sky is that box: it declares the colour but draws nothing itself.
+   --sky follows the map's upper edge (see tint in map.js), and the map fades into it. */
+#sky{position:fixed;inset:0 0 auto;height:12px;z-index:1;pointer-events:none;background-color:var(--sky,var(--ground));-webkit-background-clip:text;background-clip:text}
+#map{position:fixed;inset:0;background-color:var(--sky,var(--ground))}#gl{position:absolute;inset:0}
+#map::after{content:"";position:absolute;inset:0 0 auto;height:var(--t);background:linear-gradient(#0009,#0000);pointer-events:none}.bar #map::after{height:calc(var(--t) + 40px);background:linear-gradient(var(--sky,var(--ground)) calc(var(--t) + 1px),#0000);opacity:1}
 .ctl{position:absolute;right:12px;top:calc(12px + var(--t));display:grid;gap:10px}.ctl>div{display:grid;border-radius:26px;background:var(--bar)}.ctl .rb{width:50px;height:50px;background:var(--bar)}.ctl>div .rb{background:none}.ctl .rb.on{color:var(--blue)}.ctl>div .rb.on{color:var(--fair)}
 .ctl>*,.legend{box-shadow:0 0 0 .5px #0002,0 3px 12px #0003}
 .legend{position:absolute;left:12px;bottom:calc(var(--base) + 34px);background:var(--bar);border-radius:18px;padding:7px 12px 8px;width:176px;font-size:13px;line-height:1.25;transition:bottom .3s cubic-bezier(.2,.85,.25,1)}.legend b{font-weight:600}
@@ -109,13 +112,13 @@ dialog.low{margin:auto auto 8px;width:calc(100vw - 16px);max-height:64dvh}dialog
 .pin{--pc:var(--resort);width:40px;height:40px;text-align:center}.pin.touring{--pc:var(--touring)}
 .pin span{position:relative;display:grid;place-content:center;width:40px;height:40px;border-radius:50%;background:var(--pc);border:2px solid #fff;color:#fff;font-size:15px;line-height:1;font-weight:700;box-shadow:0 2px 6px #0005}.pin span i{display:block;font-style:normal;font-size:9.5px;font-weight:600;margin-top:1px}
 .pin em{position:absolute;right:-7px;top:-7px;min-width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:700;border:1.5px solid #fff}
-.pin small,.peak{color:#fff;text-shadow:0 0 2px #10151B,0 0 3px #10151B,0 0 4px #10151B;white-space:nowrap;font-weight:600}.pin small{position:absolute;left:50%;top:41px;transform:translateX(-50%);font-size:12.5px;line-height:16px}
+.pin small{color:#fff;text-shadow:0 0 2px #10151B,0 0 3px #10151B,0 0 4px #10151B;white-space:nowrap;font-weight:600}.pin small{position:absolute;left:50%;top:41px;transform:translateX(-50%);font-size:12.5px;line-height:16px}
 .pin.sel{z-index:3}.pin.sel span{width:58px;height:58px;transform:translate(-9px,-50px);font-size:21px}.pin.sel span i{font-size:12px}.pin.sel span::after{content:"";position:absolute;left:50%;bottom:-8px;width:14px;height:14px;margin-left:-7px;transform:rotate(45deg);background:var(--pc);border:solid #fff;border-width:0 2px 2px 0;border-radius:0 0 3px 0}.pin.sel::before{content:"";position:absolute;left:16px;top:16px;width:8px;height:8px;border-radius:50%;background:var(--pc);border:1.5px solid #fff}.pin.sel small{top:29px;font-size:14px}
-@media(prefers-color-scheme:light){.pin small,.peak{color:#15171A;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}}.sun .pin small,.sun .peak{color:#000;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
+@media(prefers-color-scheme:light){.pin small{color:#15171A;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}}.sun .pin small{color:#000;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
 .ctl>div [data-a=locate].on{color:var(--blue)}.ctl [data-a=locate].on .i path{fill:currentColor}
 .maplibregl-canvas-container{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .medot{width:44px;height:44px;border-radius:50%;background:none;display:grid;place-items:center;z-index:3}.medot::before{content:"";width:17px;height:17px;border-radius:50%;background:#0A84FF;border:3px solid #fff;box-shadow:0 1px 6px #0007}.meflat{width:0;height:0;pointer-events:none;z-index:1}.meflat i{position:absolute;display:block}.meflat [hidden]{display:none}.ring{transform:translate(-50%,-50%);border-radius:50%;background:#0A84FF26;box-shadow:inset 0 0 0 1px #0A84FF66}.beam{left:-28px;top:-50px;width:56px;height:50px;background:radial-gradient(circle at 50% 100%,#0A84FFCC 10px,#0A84FF00 50px);clip-path:polygon(50% 100%,0 0,100% 0)}.coord{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin:0 0 2px;user-select:all;-webkit-user-select:all}
-.peak{font-size:12px;pointer-events:none}.peak.off{visibility:hidden}
+
 
 /* Frosted glass. Off in sun mode, outdoor mode and when the phone asks for less transparency (class set in app.js).
    In the dark theme low contrast evens out what is behind: a dark map still glows through and bright snow can't wash out the text. */
@@ -140,3 +143,9 @@ dialog.low{margin:auto;width:min(94vw,440px)}#toast{left:calc(12px + min(205px,2
 .sun .card,.sun .btn,.sun .rb,.sun .opts button,.sun .legend,.sun .ctl>div,.sun .seg,.sun .act,.sun .sb,.sun dialog,.sun .note{border:2px solid #000}.sun .ctl>div .rb{border:0}.sun #sheet{box-shadow:0 0 0 2px #000}.sun .place,.sun .row,.sun .cond+.cond,.sun .day{border-top-width:2px}.sun .row:first-child,.sun .day:first-child,.sun .place:first-child{border-top:0}.sun .seg button.on{color:#fff}.sun .rb.on,.sun .ctl .rb.on{background:#FFD400;color:#000}.sun .ch b{font-size:17px}.sun .ch small,.sun .key,.sun .age,.sun .where{font-size:15px}.sun .sts{font-size:17px}.sun .strip dt,.sun .act{font-size:14px}
 .outdoor *{transition:none!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.rb.busy .i{animation:none}}
+
+/* Cards below the fold cost nothing until they scroll into view. */
+.list>.place{content-visibility:auto;contain-intrinsic-size:auto 236px}
+/* Phones that drop frames while the map moves: glass turns solid for that moment (see pace in map.js). */
+.calm.glass #sheet,.calm.glass .legend,.calm.glass .ctl>*{-webkit-backdrop-filter:none;backdrop-filter:none;background:#F4F5F7f2}
+@media(prefers-color-scheme:dark){.calm.glass:not(.sun) #sheet,.calm.glass:not(.sun) .legend,.calm.glass:not(.sun) .ctl>*{background:#3C4652f2}}

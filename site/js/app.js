@@ -8,9 +8,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 let tab = "list", detail = null, scroll = 0, places = [], cache = {}, busy = false, failed = false, packing = null, finding = false, query = "", found = null, browse = false, resume = null, hay = [];
 
 // ---------- data for one place ----------
+const kept = new Map(), slot = () => Math.floor(Date.now() / 300000);
+/** Remembers a result until its key changes (new forecast, language, five more minutes, …). */
+function once(name, key, make) { const o = kept.get(name); if (o && o.key === key) return o.v; const v = make(); kept.set(name, { key, v }); if (kept.size > 600) kept.clear(); return v; }
 function info(p) {
   if (cache[p.id]) return cache[p.id];
-  const s = S.spotOf(p.id), f = K.goodSpot(s) && s.e === Math.round(p.elev) ? K.readForecast(s, s.at, Date.now(), p.base) : null, danger = K.dangerFor(p, S.shared.eaws) || K.enteredDanger(S.levels[K.service(p).key]);
+  const s = S.spotOf(p.id), f = once(`f${p.id}`, `${s && s.at}|${p.elev}|${p.base}|${Math.floor(Date.now() / 60000)}`, () => (K.goodSpot(s) && s.e === Math.round(p.elev) ? K.readForecast(s, s.at, Date.now(), p.base) : null)), danger = K.dangerFor(p, S.shared.eaws) || K.enteredDanger(S.levels[K.service(p).key]);
   return (cache[p.id] = { p, f, danger, expired: !!s && !f, ready: f && K.readyToSki(p, f), tour: f && K.freetouring(p, f, danger) });
 }
 const onMap = () => places.filter((p) => (p.id !== "here" && !p.temp) || detail === p.id).map(info);
@@ -68,7 +71,7 @@ function hourlyHTML(f) {
   return `<div class="card"><div class="hourly">${lab}<div class="hs">${f.hours.map((h, i) => `<div class="${h.hr === 0 ? "nd" : ""}"><span class="muted">${i === 0 ? T("now", "teraz") : h.hr === 0 ? K.dayName(h) + " 0" : h.hr}</span><span title="${K.weather(h.code)}">${wx(h.code)}</span><span class="sn">${h.snow >= 0.1 ? h.snow.toFixed(1) : "–"}</span><span>${deg(h.temp)}</span><span class="${h.gust >= 60 ? "w" : ""}">${h.gust}</span><span class="muted">${h.snowLevel == null ? "–" : h.snowLevel}</span></div>`).join("")}</div></div></div>`;
 }
 function signsHTML(p, f) {
-  const a = K.signs(f, K.snowpack(S.histOf(p.id), f.depth));
+  const a = K.signs(f, packOf(p, f));
   return `<div class="card"><h3>${T("Warning signs in the weather", "Sygnały ostrzegawcze w pogodzie")}</h3>${a.map((x) => `<div class="sg"><span class="bd find">${ic(x.k)}</span><span class="gr"><b>${x.t}</b><br><span class="sub">${x.d}</span></span></div>`).join("") || `<p>${(f.depth || 0) < 10 && f.next72 < 10 ? T("Very little snow at this height.", "Bardzo mało śniegu na tej wysokości.") : T("No clear signs in the weather models. That doesn't mean it is safe.", "Brak wyraźnych sygnałów w modelach pogody. To nie znaczy, że jest bezpiecznie.")}</p>`}<p class="small muted">${T("Worked out by Nawis from weather models. Not a danger level, and not from the rescue service.", "Wyliczone przez Nawis z modeli pogodowych. To nie jest stopień zagrożenia ani informacja od ratowników.")}</p></div>`;
 }
 function rescueHTML(p) {
@@ -81,9 +84,10 @@ function gainHTML(f) {
   return `<h2>${T("Snow gain", "Przyrost śniegu")}</h2><div class="card">${kv([[T("Last 24 h", "Ostatnie 24 h"), cm(f.last24)], [T("Last 72 h", "Ostatnie 72 h"), cm(f.past72)], [T("Last 5 days", "Ostatnie 5 dni"), cm(f.prev5Sum)], [T("Next 24 h", "Następne 24 h"), cm(f.next24)], [T("Next 72 h", "Następne 72 h"), cm(f.next72)], [T("Next 5 days", "Następne 5 dni"), cm(f.next5)], [T("On the ground", "Pokrywa"), cm(f.depth)], [T("Change, 72 h", "Zmiana, 72 h"), plus(f.depth72)], [T("Days 6–10", "Dni 6–10"), cm(f.next6_10)]])}</div>
   ${f.heights.length ? `<div class="card"><h3>${T("New snow by height", "Nowy śnieg wg wysokości")}</h3><div class="ht"><span></span><span class="sub">${T("Last 72&nbsp;h", "Ostatnie 72&nbsp;h")}</span><span class="sub">${T("Next 72&nbsp;h", "Następne 72&nbsp;h")}</span>${f.heights.slice().reverse().map((x) => `<b>${x.h} m</b>${[["past", x.past], ["next", x.next]].map(([c, v]) => `<span class="hb ${c}"><i style="width:${Math.max(v >= 0.5 ? 4 : 0, v / top * 50)}%"></i>${cm(v)}</span>`).join("")}`).join("")}</div><p class="small muted">${T("Fallen snow settles, so the ground gains less than the sum.", "Śnieg osiada, więc pokrywa rośnie mniej niż suma opadów.")}</p></div>` : ""}`;
 }
-const surface = (p, f) => { const k = K.snowpack(S.histOf(p.id), f.depth); return k && k.layers[0] || null; };
+const packOf = (p, f) => { const h = S.histOf(p.id); return once(`p${p.id}`, `${P.lang}|${f.depth}|${f.at}|${h && h.length && h[h.length - 1][0]}|${slot()}`, () => K.snowpack(h, f.depth)); };
+const surface = (p, f) => { const k = packOf(p, f); return k && k.layers[0] || null; };
 function packHTML(p, f) {
-  const k = K.snowpack(S.histOf(p.id), f.depth); if (!k) return ""; const t = k.layers[0], n = (l) => Math.max(1, Math.round(l.cm)); let from = 0;
+  const k = packOf(p, f); if (!k) return ""; const t = k.layers[0], n = (l) => Math.max(1, Math.round(l.cm)); let from = 0;
   return `<h2>${T("Type of snow", "Rodzaj śniegu")}</h2><div class="card">${t ? `<h3>${T("On top", "Na wierzchu")}: ${(t.hard || t.label).toLowerCase()}</h3><p class="muted">${t.crust ? T("Hard surface over softer snow.", "Twarda powierzchnia na miększym śniegu.") : t.feel + "."}</p><div class="pack">${k.layers.map((l) => { const a = Math.round(from); from += l.cm; return `<div class="layer ${l.type}${l.weak ? " weak" : ""}" style="min-height:${Math.min(120, Math.max(60, l.cm * 1.1))}px"><span class="cmn">${a} cm</span><span class="sw2"></span><span class="gr"><b>${l.label}</b><br><span class="sub">${l.feel}. ${T("Fell", "Spadł")} ${l.dates}.${l.crust ? ` ${l.crust}.` : ""}</span></span><b>${n(l)} cm</b></div>`; }).join("")}<div class="layer ground"><span class="cmn">${Math.round(from)} cm</span><span class="sw2"></span><span class="gr sub">${T("Ground", "Grunt")}</span></div></div>` : `<p>${T("No snowpack at this height.", "Brak pokrywy na tej wysokości.")}</p>`}<p class="small muted">${T("An estimate from 60 days of model weather, not a measured profile. Wind can make it very different from slope to slope.", "Szacunek z 60 dni pogody modelowej, nie zmierzony profil. Przez wiatr na każdym stoku może być inaczej.")}</p></div>`;
 }
 // ---------- friend reports ----------
@@ -185,6 +189,9 @@ function moreHTML() {
 // One map behind everything, one sheet on top. On wide or sideways screens the sheet becomes a side panel.
 const side = matchMedia("(min-width:820px),(orientation:landscape) and (max-height:520px)");
 const root = document.documentElement, sheet = $("#sheet"), view = $("#view");
+// Phones colour their status bar after the page. There the map's own colour goes up behind the clock, see tint in map.js.
+const bar = !!navigator.standalone || matchMedia("(display-mode:standalone) and (pointer:coarse)").matches || /iP(hone|ad|od)/.test(navigator.userAgent); root.classList.toggle("bar", bar);
+const skyMeta = (c) => document.querySelectorAll('meta[name="theme-color"]').forEach((m) => (m.content = c));
 const dark = () => !P.sun && matchMedia("(prefers-color-scheme:dark)").matches;
 let snap = "half", listSnap = "half", mapWanted = false, mapFailed = false;
 const thrifty = () => P.perf === "outdoor" || !!(navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || "")));
@@ -213,7 +220,8 @@ async function startMap(ask) {
   if (mapWanted && X.isOpen()) return; if (!ask && !mapWanted && thrifty()) return;
   mapWanted = true; mapFailed = false; mapUI();
   try {
-    await X.openMap({ onHere: (m) => { const was = S.here, moved = !was || K.km(was, m) > 1.5; if (!moved && Date.now() - was.at < 300000) return; S.setHere(m.lat, m.lon); if (moved && !query && !dlg.open) render(true); }, onNoGps: noGps, onMe: meDialog, onResort: (n) => preview(fromResort(S.resorts.rows[n])), onHoldResort: (n) => addResort(S.resorts.rows[n]), onFollow: (v) => { const e = $(".ctl [data-a=locate]"); if (e) e.classList.toggle("on", v); }, spots: onMap(), focus: places.find((p) => p.id === detail) || null, dark: dark(), savePrefs: S.savePrefs, onGrid: mapStatus, onRotate: turn, onBase: () => mapUI(),
+    await X.openMap({ onHere: (m) => { const was = S.here, moved = !was || K.km(was, m) > 1.5; if (!moved && Date.now() - was.at < 300000) return; S.setHere(m.lat, m.lon); if (moved && !query && !dlg.open) render(true); }, onNoGps: noGps, onMe: meDialog, onResort: (n) => preview(fromResort(S.resorts.rows[n])), onHoldResort: (n) => addResort(S.resorts.rows[n]), onFollow: (v) => { const e = $(".ctl [data-a=locate]"); if (e) e.classList.toggle("on", v); }, spots: onMap(), bar, onSky: (c) => { root.style.setProperty("--sky", c); skyMeta(c); }, calm: (v) => root.classList.toggle("calm", v),
+      covers: () => { const o = $("#map").getBoundingClientRect(); return [...document.querySelectorAll(".ctl>*,.legend,.mcr"), ...(side.matches ? [] : [sheet])].map((e) => e.getBoundingClientRect()).filter((q) => q.width).map((q) => [q.left - o.left, q.top - o.top, q.right - o.left, q.bottom - o.top]); }, focus: places.find((p) => p.id === detail) || null, dark: dark(), savePrefs: S.savePrefs, onGrid: mapStatus, onRotate: turn, onBase: () => mapUI(),
       pad: () => (side.matches ? { left: sheet.offsetWidth + 16, bottom: 0 } : { left: 0, bottom: height(snap) + 8 }),
       onPin: (p) => openPlace(p.id), onEmpty: () => { if (!side.matches && snap !== "peek") setSnap("peek"); },
       on3d: (v) => { const e = $("#m3"); if (e) e.classList.toggle("on", v); } });
@@ -275,6 +283,11 @@ document.addEventListener("pointermove", (e) => { if (!drag) return; const d = d
 addEventListener("resize", () => { put(height(snap)); X.resize(); });
 
 // ---------- render ----------
+/** Changes only what is different, so a refresh doesn't rebuild a screen that looks the same. */
+function patch(to, from) {
+  const a = [...to.childNodes], b = [...from.childNodes]; if (a.length !== b.length) return to.replaceChildren(...b);
+  b.forEach((n, i) => { const o = a[i]; if (o.isEqualNode(n)) return; if (o.nodeType === 1 && n.nodeType === 1 && o.tagName === n.tagName && o.childNodes.length === n.childNodes.length && o.childNodes.length && o.cloneNode(false).isEqualNode(n.cloneNode(false))) patch(o, n); else o.replaceWith(n); });
+}
 function render(keep) {
   K.setLang(P.lang); root.lang = P.lang; root.classList.toggle("sun", P.sun); document.body.classList.toggle("outdoor", P.perf === "outdoor");
   root.classList.toggle("glass", !P.sun && P.perf !== "outdoor" && !matchMedia("(prefers-reduced-transparency:reduce)").matches);
@@ -282,11 +295,11 @@ function render(keep) {
   if (S.temp && detail !== S.temp.id) { S.setTemp(null); places = places.filter((p) => !p.temp); }
   const y = view.scrollTop, dp = detail && places.find((p) => p.id === detail);
   const typing = document.activeElement && document.activeElement.id === "q";
-  const hs = keep && view.querySelector(".hs"), hx = hs ? hs.scrollLeft : 0;
-  try { view.innerHTML = dp ? detailHTML(dp) : tab === "more" ? moreHTML() : query.trim() || browse ? searchHTML() : tab === "outlook" ? outlookHTML() : listHTML(); }
-  catch (e) { console.error(e); view.innerHTML = title("Nawis", "", "") + `<div class="card"><p>${T("The saved data can't be shown. Your places and offline maps stay.", "Nie da się pokazać zapisanych danych. Miejsca i mapy offline zostaną.")}</p><button class="btn main" data-a="reset">${T("Download the forecast again", "Pobierz prognozę ponownie")}</button></div>`; }
-  if (hx && view.querySelector(".hs")) view.querySelector(".hs").scrollLeft = hx;
-  const hd = view.querySelector(".hd"); if (typing && hd.matches(".find")) { const was = $("#head .hd>button"), b = hd.querySelector(":scope>button"); if (was && was.dataset.a !== b.dataset.a) was.replaceWith(b); hd.remove(); } else $("#head").replaceChildren(hd); // stays put, so nothing scrolls behind it
+  const hs = keep && view.querySelector(".hs"), hx = hs ? hs.scrollLeft : 0, t = document.createElement("template");
+  try { t.innerHTML = dp ? detailHTML(dp) : tab === "more" ? moreHTML() : query.trim() || browse ? searchHTML() : tab === "outlook" ? outlookHTML() : listHTML(); }
+  catch (e) { console.error(e); t.innerHTML = title("Nawis", "", "") + `<div class="card"><p>${T("The saved data can't be shown. Your places and offline maps stay.", "Nie da się pokazać zapisanych danych. Miejsca i mapy offline zostaną.")}</p><button class="btn main" data-a="reset">${T("Download the forecast again", "Pobierz prognozę ponownie")}</button></div>`; }
+  const hd = t.content.querySelector(".hd"), old = $("#head .hd"); hd.remove(); patch(view, t.content); const h2 = view.querySelector(".hs"); if (hx && h2 && h2.scrollLeft !== hx) h2.scrollLeft = hx;
+  if (typing && hd.matches(".find")) { const was = old && old.querySelector(":scope>button"), b = hd.querySelector(":scope>button"); if (was && was.dataset.a !== b.dataset.a) was.replaceWith(b); } else if (!old || !old.isEqualNode(hd)) $("#head").replaceChildren(hd); // stays put, so nothing scrolls behind it
   mapUI(); X.setTheme(dark()); X.setSpots(onMap()); if (S.resorts.rows.length) X.setResorts(S.resorts.rows, ownResorts());
   view.scrollTop = keep ? y : 0;
 }

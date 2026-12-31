@@ -52,9 +52,11 @@ export const names = [
   text("b-town", "place", cls("town"), by(8, 11.5, 14, 17), R, { minzoom: 7.5 }),
   text("b-city", "place", cls("city"), by(5, 12, 11, 20), B, { maxzoom: 14 }, { "symbol-sort-key": ["coalesce", ["get", "rank"], 20] }),
   text("b-country", "place", cls("country"), by(4, 12, 7, 17), B, { maxzoom: 7 }),
+  // Summits and huts around the place that is open
+  { id: "o-peak", type: "symbol", source: "tops", minzoom: 10.5, layout: { "icon-image": ["get", "i"], "icon-anchor": "bottom", "text-field": ["get", "n"], "text-font": B, "text-size": 12, "text-anchor": "top", "text-offset": [0, 0.15], "text-max-width": 8, "text-padding": 6, "symbol-sort-key": ["case", ["==", ["get", "i"], "hut"], -9999, ["-", 0, ["get", "e"]]] }, paint: { "text-halo-width": 1.3 } },
   ...[["b-keep", 3], ["b-pins", 18]].map(([id, p]) => ({ id, type: "symbol", source: "keep", filter: ["==", ["get", "p"], p], layout: { "text-field": ["get", "t"], "text-font": B, "text-size": 13, "text-anchor": ["get", "a"], "text-offset": ["get", "o"], "text-max-width": 40, "text-padding": p, "text-allow-overlap": true }, paint: { "text-opacity": 0 } })),
 ];
-export const ids = [...ground, ...lines, ...names].map((l) => l.id).filter((i) => i !== "r-all");
+export const ids = [...ground, ...lines, ...names].map((l) => l.id).filter((i) => i !== "r-all" && i !== "o-peak");
 // Runs, touring routes, cross-country and lifts. k: kind, c: colour of the run, n: name.
 const w = (a, b, c) => by(10, a, 13, b, 17, c), sk = (id, k, paint, extra) => ({ id, type: "line", source: "ski", "source-layer": "ski", minzoom: 10, filter: ["==", ["get", "k"], k], layout: { "line-cap": "round", "line-join": "round" }, paint, ...extra });
 const along = (id, k, zoom) => ({ id, type: "symbol", source: "ski", "source-layer": "ski", minzoom: zoom, filter: ["all", ["==", ["get", "k"], k], ["has", "n"]], layout: { "symbol-placement": "line", "symbol-spacing": 260, "text-field": ["get", "n"], "text-font": B, "text-size": 11.5, "text-padding": 3 }, paint: { "text-halo-width": 1.5 } });
@@ -73,7 +75,7 @@ export function paintSki(M, dark) {
   M.setPaintProperty("s-run", "line-color", run); M.setPaintProperty("s-case", "line-color", dark ? ["match", ["get", "c"], "k", "#F2F4F7", "#FFFFFF"] : "#FFFFFF"); M.setPaintProperty("s-case", "line-opacity", dark ? ["match", ["get", "c"], "k", 0.95, 0.35] : 0.6);
   M.setPaintProperty("s-tour", "line-color", dark ? "#FF7FB0" : "#C2185B"); M.setPaintProperty("s-cross", "line-color", dark ? "#5FD3C4" : "#0B8577"); M.setPaintProperty("s-lift", "line-color", dark ? "#E9EDF2" : "#111111");
   M.setPaintProperty("s-name", "text-color", ["match", ["get", "c"], "k", dark ? "#FFFFFF" : "#111111", run]); M.setPaintProperty("s-liftname", "text-color", dark ? "#E9EDF2" : "#222222"); M.setPaintProperty("r-all", "text-color", dark ? "#9CCBFF" : "#0B4FA8");
-  ["s-name", "s-liftname", "r-all"].forEach((l) => M.setPaintProperty(l, "text-halo-color", halo));
+  M.setPaintProperty("o-peak", "text-color", dark ? "#FFF6E9" : "#3A2610"); ["s-name", "s-liftname", "r-all", "o-peak"].forEach((l) => M.setPaintProperty(l, "text-halo-color", halo));
 }
 
 // [light, dark]
@@ -98,6 +100,12 @@ export function resortIcon() {
   x.beginPath(); x.arc(20, 20, 17, 0, 7); x.fillStyle = "#0A6CF0"; x.fill(); x.lineWidth = 3; x.strokeStyle = "#fff"; x.stroke();
   x.lineWidth = 2.4; x.lineCap = "round"; x.beginPath(); x.moveTo(11, 14); x.lineTo(29, 10.5); x.moveTo(20, 12.500); x.lineTo(20, 17); x.stroke(); x.fillStyle = "#fff"; x.beginPath(); x.roundRect ? x.roundRect(12.500, 17, 15, 11, 3) : x.rect(12.500, 17, 15, 11); x.fill();
   return x.getImageData(0, 0, 40, 40);
+}
+/** A small house for mountain huts. */
+export function hutIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 36; const x = c.getContext("2d");
+  x.beginPath(); x.moveTo(18, 6); x.lineTo(32, 18); x.lineTo(28, 18); x.lineTo(28, 31); x.lineTo(8, 31); x.lineTo(8, 18); x.lineTo(4, 18); x.closePath(); x.lineJoin = "round"; x.lineWidth = 5; x.strokeStyle = "#fff"; x.stroke(); x.fillStyle = "#B4552D"; x.fill(); x.fillStyle = "#fff"; x.fillRect(15, 22, 6, 9);
+  return x.getImageData(0, 0, 36, 36);
 }
 /** A small mountain sign, drawn here so there's no icon file to load. */
 export function peakIcon() {

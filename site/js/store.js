@@ -83,7 +83,7 @@ export async function refresh(places, force) {
   let ok = false, error = null;
   try {
     const j = whole(await getJSON("data/latest.json", 12000, { cache: "no-cache" })); if (!j || j.built > Date.now() + 86400000) throw new Error("bad data file");
-    if (j.built >= (shared.built || 0) || shared.built > Date.now() + 86400000) { shared = j; await writeSaved("latest", j); }
+    if (j.built >= (shared.built || 0) || shared.built > Date.now() + 86400000) { const same = j.built === shared.built; shared = j; if (!same) await writeSaved("latest", j); }
     ok = true;
   } catch (e) { error = e; }
   const pause = get("pause", 0);

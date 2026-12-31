@@ -283,7 +283,8 @@ export function dayAlerts(d) {
 
 // ---------- places found by searching ----------
 const COUNTRY = { PL: "PL", SK: "SK", AT: "AT", FR: "FR" }, countryOf = (p) => (p.teryt && p.teryt.length ? "PL" : COUNTRY[((p.eaws || [])[0] || "").slice(0, 2)] || p.cc || null);
-export const country = (cc) => { try { return new Intl.DisplayNames([LANG], { type: "region" }).of(cc); } catch { return cc || ""; } };
+const names = {};
+export const country = (cc) => { try { return (names[LANG] ||= new Intl.DisplayNames([LANG], { type: "region" })).of(cc); } catch { return cc || ""; } };
 /** GeoNames types: a mountain, pass, valley or hut is touring ground, a town is a town, anything else (islands, stations) is left out. */
 export const geoKind = (code) => (/^(PK|PKS|MT|MTS|PASS|GAP|RDGE|HLL|HLLS|VLC|SPUR|CRQ|CRQS|GLCR|VAL|VALS|UPLD|CLF|SLP|PLAT|HUT|HUTS)$/.test(code || "") ? "peak" : /^PPL/.test(code || "") ? "town" : null);
 /** A place from the search, with its height and, close to a built-in place in the same country, that area's rescue service and warnings. */
@@ -306,7 +307,8 @@ export function herePlace(lat, lon, elev) {
   return { id: "here", name: "", region: "", lat: la, lon: lo, elev: Math.max(0, Math.round(elev / 10) * 10), season: DEFAULT_SEASON, eaws: [], teryt: near.d <= 25 ? near.p.teryt : [], near: near.d <= 25 ? near.p.id : null, kind: "touring", group: "custom" };
 }
 export const DANGER = [null, ["Low", "Małe", "#7ED957", "#0B1424"], ["Moderate", "Umiarkowane", "#FFE14D", "#0B1424"], ["Considerable", "Znaczne", "#FF9A1F", "#0B1424"], ["High", "Duże", "#F03A3A", "#fff"], ["Very high", "Bardzo duże", "#8B0000", "#fff"]];
-export const ymd = (ms, tz = "Europe/Warsaw") => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+const dayFormat = {}; // making a formatter is slow, using one isn't
+export const ymd = (ms, tz = "Europe/Warsaw") => (dayFormat[tz] ||= new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })).format(new Date(ms));
 /** Danger for a place. `today` is false when only yesterday's bulletin is available; older ones are never used. */
 // Only services whose open licence is confirmed may be shown as a level: Tyrol (AT-07), CC BY 4.0,
 // https://avalanche.report/more/open-data. That page says other EAWS members' bulletins are NOT covered,
