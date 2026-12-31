@@ -3,74 +3,59 @@
 import { T, cm, snowShare } from "./core.js";
 import * as Base from "./base.js";
 import * as Gps from "./gps.js";
-import { grid, loadGrid, terrainTile, osmLines, prefs } from "./store.js";
+import { grid, gridSaved, loadGrid, terrainTile, osmLines, prefs, ski, skiReady, skiAround } from "./store.js";
 
+// dem: decoded height tiles kept (1 MB each); snow, slope: pixels computed per 512 px tile; jobs: tiles drawn at once
 const MODES = {
-  outdoor: { pr: 1, d3: false, res: 128, snowMax: 10, slopeMax: 13, fade: 0, cache: 40, dem: 24, jobs: 1 },
-  balanced: { pr: Math.min(2, devicePixelRatio || 2), d3: true, res: 256, snowMax: 12, slopeMax: 14, fade: 120, cache: 120, dem: 48, jobs: 2 },
-  max: { pr: devicePixelRatio || 2, d3: true, res: 256, snowMax: 13, slopeMax: 15, fade: 250, cache: 300, dem: 80, jobs: 3 },
+  outdoor: { pr: 1, d3: false, snow: 128, slope: 256, snowMax: 10, fade: 0, cache: 40, dem: 8, jobs: 1 },
+  balanced: { pr: Math.min(2, devicePixelRatio || 2), d3: true, snow: 256, slope: 512, snowMax: 11, fade: 120, cache: 120, dem: 16, jobs: 2 },
+  max: { pr: devicePixelRatio || 2, d3: true, snow: 512, slope: 512, snowMax: 12, fade: 250, cache: 300, dem: 32, jobs: 3 },
 };
 const C = () => MODES[prefs.perf] || MODES.balanced;
-const SLOPE = [[27, 30, [242, 226, 74]], [30, 35, [245, 166, 35]], [35, 40, [232, 69, 44]], [40, 45, [181, 23, 158]], [45, 91, [61, 14, 107]]];
 let M = null, host = null, spots = [], period = "72h", is3d = false, dark = false, dot = null, follow = false, selected = null, ver = 0, pins = [], peaks = [], binCache = {}, ready = false, lineId = null;
-const on = { snow: true, slope: false, lines: true, aval: true };
+const on = { snow: true, slope: false, lines: true, aval: true, resorts: true };
 export const layers = on;
 export const getPeriod = () => period;
 
-// ---- terrain ----
-const dem = new Map();
-function elevTile(k) {
-  if (dem.has(k)) return dem.get(k);
-  const p = terrainTile(k).then((b) => createImageBitmap(new Blob([b], { type: "image/png" }), { colorSpaceConversion: "none", premultiplyAlpha: "none" })).then((img) => {
-    const c = document.createElement("canvas"); c.width = c.height = 256;
-    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0);
-    const d = x.getImageData(0, 0, 256, 256).data, e = new Float32Array(65536);
-    for (let i = 0; i < 65536; i++) e[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
-    return e;
-  });
-  p.catch(() => dem.delete(k)); dem.set(k, p);
-  while (dem.size > C().dem) dem.delete(dem.keys().next().value);
-  return p;
+// ---- heights, snow and slopes: drawn in a worker (terrain.js), here only the queue ----
+const engine = (() => {
+  const wait = new Map(); let n = 0, here = null, made = null; // the worker starts with the first tile, not with the app
+  const local = () => here || (here = import("./terrain.js"));
+  const able = () => made || (made = new Promise((ok) => { // no worker, or one that can't draw (older iPhones): do the work on the page
+    try {
+      const w = new Worker(new URL("worker.js", import.meta.url), { type: "module" }), t = setTimeout(() => ok(null), 6000);
+      w.onmessage = ({ data: d }) => { if ("able" in d) { clearTimeout(t); return ok(d.able ? w : null); } const p = wait.get(d.id); wait.delete(d.id); if (p) d.err ? p[1](new Error(d.err)) : p[0](d.r); };
+      w.onerror = () => { clearTimeout(t); ok(null); wait.forEach((p) => p[1](new Error("worker"))); wait.clear(); };
+    } catch { ok(null); }
+  }));
+  return async (q, move = []) => { const w = await able(); if (!w) return (await local()).handle(q); return new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); w.postMessage({ ...q, id }, move); }); };
+})();
+const ZMAX = 12, bufs = new Map(), heard = new Map();
+const trim = (m, max, gone) => { while (m.size > max) { const k = m.keys().next().value; m.delete(k); if (gone) gone(k); } };
+/** One download per height tile, shared by the shading, 3D, snow and slopes. */
+function buffer(k) {
+  let p = bufs.get(k); if (p) { bufs.delete(k); bufs.set(k, p); return p; }
+  p = terrainTile(k); p.catch(() => bufs.delete(k)); bufs.set(k, p); trim(bufs, 40); return p;
 }
-/** Heights (N×N) for any tile; falls back to a coarser saved tile when the exact one isn't available. */
-async function elevGrid(z, x, y, N) {
-  let sz = z, sx = x, sy = y, e = null, err;
-  while (sz >= 7) { try { e = await elevTile(`${sz}/${sx}/${sy}`); break; } catch (er) { err = er; if (sz <= 12 && navigator.onLine !== false) throw er; sz--; sx >>= 1; sy >>= 1; } }
-  if (!e) throw err || new Error("no terrain");
-  const f = 2 ** (z - sz), ox = (x - sx * f) * 256 / f, oy = (y - sy * f) * 256 / f, s = 256 / f / N, out = new Float32Array(N * N);
-  if (f === 1 && N === 256) return e;
-  for (let r = 0; r < N; r++) {
-    const v = Math.max(0, Math.min(255, oy + (r + 0.5) * s - 0.5)), y0 = Math.floor(v), y1 = Math.min(255, y0 + 1), fy = v - y0;
-    for (let c = 0; c < N; c++) {
-      const u = Math.max(0, Math.min(255, ox + (c + 0.5) * s - 0.5)), x0 = Math.floor(u), x1 = Math.min(255, x0 + 1), fx = u - x0;
-      out[r * N + c] = (e[y0 * 256 + x0] * (1 - fx) + e[y0 * 256 + x1] * fx) * (1 - fy) + (e[y1 * 256 + x0] * (1 - fx) + e[y1 * 256 + x1] * fx) * fy;
-    }
-  }
-  return out;
+function decoded(k) {
+  let p = heard.get(k); if (p) { heard.delete(k); heard.set(k, p); return p; }
+  p = buffer(k).then((b) => { const c = b.slice(0); return engine({ op: "dem", k, buf: c }, [c]); }); p.catch(() => heard.delete(k)); heard.set(k, p); trim(heard, C().dem, (x) => engine({ op: "drop", k: x })); return p;
 }
-// Per-pixel work runs a few tiles at a time so scrolling stays smooth.
+/** Starts the downloads for a place before the map gets there. */
+function prepare(p) { skiAround(p); const n = 2 ** 11, r = p.lat * Math.PI / 180; buffer(`11/${Math.floor((p.lon + 180) / 360 * n)}/${Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)}`).catch(() => {}); }
+/** Downloads the height tile to cut z/x/y from; a coarser saved one when the exact one can't be had. */
+async function source(z, x, y) {
+  let sz = z, sx = x, sy = y, err; while (sz > ZMAX) { sz--; sx >>= 1; sy >>= 1; }
+  for (;;) { try { await buffer(`${sz}/${sx}/${sy}`); return [sz, sx, sy]; } catch (e) { err = e; if (navigator.onLine !== false || sz <= 5) throw err; sz--; sx >>= 1; sy >>= 1; } }
+}
+// A few tiles at a time, newest first: what you're looking at now comes before what you scrolled past.
 let running = 0; const jobs = [];
-const cpu = (fn, ac) => new Promise((res, rej) => { jobs.push(() => { if (ac && ac.signal.aborted) { rej(new Error("aborted")); return pump(); } running++; setTimeout(() => { try { res(fn()); } catch (e) { rej(e); } running--; pump(); }, 0); }); pump(); });
+const turn = (fn, ac) => new Promise((ok, no) => { jobs.push(() => { if (ac && ac.signal.aborted) { no(new Error("aborted")); return pump(); } running++; fn().then(ok, no).finally(() => { running--; pump(); }); }); pump(); });
 function pump() { while (running < C().jobs && jobs.length) jobs.pop()(); }
 let empty = null;
-const png = (c) => new Promise((r) => c.toBlob(r, "image/png")).then((b) => b.arrayBuffer());
-const emptyTile = async () => { if (!empty) { const c = document.createElement("canvas"); c.width = c.height = 1; c.getContext("2d"); empty = png(c); } return { data: (await empty).slice(0) }; };
+const emptyTile = async () => { if (!empty) { const c = document.createElement("canvas"); c.width = c.height = 1; c.getContext("2d"); empty = new Promise((r) => c.toBlob(r, "image/png")).then((b) => b.arrayBuffer()); } return { data: (await empty).slice(0) }; };
 const soft = (fn) => async (params, ac) => { const [z, x, y] = params.url.split("//")[1].split("?")[0].split("/").map(Number); try { return await fn(z, x, y, ac); } catch (e) { if (ac && ac.signal.aborted) throw e; return emptyTile(); } };
-const paint = (N, fn) => { const c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d"), im = x.createImageData(N, N); fn(im.data); x.putImageData(im, 0, 0); return c; };
-
-const slopeTile = soft(async (z, x, y, ac) => {
-  const N = C().res, E = await elevGrid(z, x, y, N);
-  return cpu(() => {
-    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z))), px = 40075016.686 * Math.cos(lat) / (N * 2 ** z);
-    return paint(N, (o) => {
-      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-        const l = Math.max(0, c - 1), R = Math.min(N - 1, c + 1), u = Math.max(0, r - 1), d = Math.min(N - 1, r + 1);
-        const a = Math.atan(Math.hypot((E[r * N + R] - E[r * N + l]) / ((R - l) * px), (E[d * N + c] - E[u * N + c]) / ((d - u) * px))) * 57.2958;
-        const s = SLOPE.find((q) => a >= q[0] && a < q[1]); if (s) { const k = (r * N + c) * 4; o[k] = s[2][0]; o[k + 1] = s[2][1]; o[k + 2] = s[2][2]; o[k + 3] = 175; }
-      }
-    });
-  }, ac).then(png).then((data) => ({ data }));
-});
+const slopeTile = soft(async (z, x, y, ac) => { const from = await source(z, x, y); return turn(() => decoded(from.join("/")).then(() => engine({ op: "slope", z, x, y, from, N: C().slope })), ac).then((data) => ({ data })); });
 
 // ---- snow by elevation ----
 const BIN = 100, NBIN = 48;
@@ -97,32 +82,16 @@ const RAMP = {
   dark: lut([[0, [70, 104, 148, 0]], [0.6, [70, 104, 148, 0]], [1, [70, 104, 148, 110]], [3, [58, 108, 176, 150]], [10, [46, 122, 220, 185]], [20, [66, 168, 246, 200]], [35, [156, 220, 252, 220]], [60, [255, 255, 255, 235]], [80, [255, 255, 255, 240]]]),
   light: lut([[0, [165, 203, 240, 0]], [0.6, [165, 203, 240, 0]], [1, [165, 203, 240, 120]], [3, [130, 181, 236, 160]], [10, [74, 138, 222, 190]], [20, [34, 95, 188, 205]], [35, [21, 57, 134, 220]], [60, [13, 25, 72, 230]], [80, [13, 25, 72, 235]]]) };
 const snowTile = soft(async (z, x, y, ac) => {
-  const S = grid.step, n = 2 ** z, latOf = (yy) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yy / n))) * 57.29578, w = x / n * 360 - 180, dl = 360 / n;
-  let any = false; for (let i = Math.floor(latOf(y + 1) / S); i <= Math.ceil(latOf(y) / S) && !any; i++) for (let j = Math.floor(w / S); j <= Math.ceil((w + dl) / S); j++) if (grid.pts[`${i}:${j}`]) { any = true; break; }
+  await gridSaved(); const S = grid.step, n = 2 ** z, latOf = (yy) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yy / n))) * 57.29578, w = x / n * 360 - 180, dl = 360 / n, cells = {}; let any = false;
+  for (let i = Math.floor(latOf(y + 1) / S); i <= Math.floor(latOf(y) / S) + 1; i++) for (let j = Math.floor(w / S); j <= Math.floor((w + dl) / S) + 1; j++) { const b = bins(`${i}:${j}`); if (b) { cells[`${i}:${j}`] = b; any = true; } }
   if (!any) return emptyTile();
-  const N = C().res, E = await elevGrid(z, x, y, N);
-  return cpu(() => paint(N, (o) => {
-    const LUT = dark ? RAMP.dark : RAMP.light;
-    for (let r = 0; r < N; r++) {
-      const fi = latOf(y + (r + 0.5) / N) / S, i = Math.floor(fi), fy = fi - i; let lj = null, q;
-      for (let c = 0; c < N; c++) {
-        const fj = (w + dl * (c + 0.5) / N) / S, j = Math.floor(fj), fx = fj - j;
-        if (j !== lj) { lj = j; q = [bins(`${i}:${j}`), bins(`${i}:${j + 1}`), bins(`${i + 1}:${j}`), bins(`${i + 1}:${j + 1}`)]; }
-        const W = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], h = Math.max(0, Math.min(NBIN - 1.001, E[r * N + c] / BIN)), b = Math.floor(h), f = h - b; let v = 0, ws = 0;
-        for (let m = 0; m < 4; m++) if (q[m]) { ws += W[m]; v += W[m] * (q[m][b] * (1 - f) + q[m][b + 1] * f); }
-        if (ws < 0.02) continue;
-        const li = Math.min(320, Math.round(v / ws * 4)) * 4, k = (r * N + c) * 4; o[k] = LUT[li]; o[k + 1] = LUT[li + 1]; o[k + 2] = LUT[li + 2]; o[k + 3] = LUT[li + 3] * ws; // fades out where the forecast points end, instead of a hard edge
-      }
-    }
-  }), ac).then(png).then((data) => ({ data }));
+  const from = await source(z, x, y); return turn(() => decoded(from.join("/")).then(() => engine({ op: "snow", z, x, y, from, N: C().snow, step: S, cells, lut: dark ? RAMP.dark : RAMP.light, BIN, NBIN })), ac).then((data) => ({ data }));
 });
-// 3D/hillshade source: the original tile, or one rebuilt from a coarser saved tile.
+// Shading and 3D: the original tile, or one rebuilt from a coarser saved tile.
 async function demTile(params) {
   const [z, x, y] = params.url.split("//")[1].split("/").map(Number);
-  try { return { data: await terrainTile(`${z}/${x}/${y}`) }; } catch (e) { if (z <= 7) throw e; }
-  const E = await elevGrid(z, x, y, 256);
-  const c = paint(256, (o) => { for (let i = 0; i < 65536; i++) { const v = Math.max(0, E[i] + 32768); o[i * 4] = v >> 8; o[i * 4 + 1] = v & 255; o[i * 4 + 2] = (v % 1) * 256; o[i * 4 + 3] = 255; } });
-  return { data: await png(c) };
+  try { return { data: (await buffer(`${z}/${x}/${y}`)).slice(0) }; } catch (e) { if (navigator.onLine !== false || z <= 5) throw e; }
+  const from = await source(z - 1, x >> 1, y >> 1); await decoded(from.join("/")); return { data: await engine({ op: "rebuilt", z, x, y, from, N: 512 }) };
 }
 
 // ---- map ----
@@ -137,7 +106,7 @@ const raster = (url, max, attribution) => ({ type: "raster", tiles: [url], tileS
 export async function openMap(o) {
   host = o; spots = o.spots; await lib();
   if (M) return;
-  const c = C(), d = { type: "raster-dem", tiles: ["dem://{z}/{x}/{y}"], tileSize: 256, encoding: "terrarium", minzoom: 7, maxzoom: 13 };
+  const c = C(), d = { type: "raster-dem", tiles: ["dem://{z}/{x}/{y}"], tileSize: 512, encoding: "terrarium", minzoom: 4, maxzoom: ZMAX };
   const vis = (v) => ({ visibility: v ? "visible" : "none" }), line = (id, kind, paint) => ({ id, type: "line", source: "osm", filter: ["==", "k", kind], layout: { "line-cap": "round", "line-join": "round" }, paint });
   ready = false; is3d = !!prefs.d3; dark = o.dark;
   M = window.__map = new maplibregl.Map({
@@ -147,8 +116,9 @@ export async function openMap(o) {
       base: Base.source, keep: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       topo: raster("https://tile.opentopomap.org/{z}/{x}/{y}.png", 17, "© OpenStreetMap, OpenTopoMap (CC-BY-SA)"),
       dem: d, hs: { ...d }, osm: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "© OpenStreetMap" },
-      slope: { type: "raster", tiles: ["slope://{z}/{x}/{y}"], tileSize: 256, minzoom: 10, maxzoom: c.slopeMax },
-      snow: { type: "raster", tiles: [snowURL()], tileSize: 256, minzoom: 6, maxzoom: c.snowMax, attribution: "Open-Meteo · Terrain: Mapzen/AWS" } },
+      slope: { type: "raster", tiles: ["slope://{z}/{x}/{y}"], tileSize: 512, minzoom: 9, maxzoom: ZMAX },
+      ski: Base.skiSource, all: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+      snow: { type: "raster", tiles: [snowURL()], tileSize: 512, minzoom: 5, maxzoom: c.snowMax, attribution: "Open-Meteo · Mapterhorn" } },
     layers: [
       { id: "bg", type: "background", paint: { "background-color": "#E9EEF4" } },
       { id: "topo", type: "raster", source: "topo", layout: vis(false) },
@@ -162,23 +132,25 @@ export async function openMap(o) {
       line("case", "d", { "line-color": "#fff", "line-width": 4.4, "line-opacity": 0.55 }),
       line("piste", "d", { "line-color": ["match", ["get", "g"], "novice", "#1E9E4A", "easy", "#1565D8", "intermediate", "#D32F2F", "advanced", "#111", "expert", "#111", "#1565D8"], "line-width": 2.6 }),
       line("lift", "l", { "line-color": "#111", "line-width": 1.6 }),
-      ...Base.names] },
+      ...Base.skiLines, ...Base.names] },
   });
   Gps.listen({ seen: (m) => { drawMe(); if (follow) toMe(); host.onHere(m); }, fail: (e) => { drawMe(); setFollow(false); host.onNoGps(e); }, turned: aim });
   M.on("zoom", sizeMe); M.on("dragstart", () => setFollow(false));
   M.on("rotate", () => host.onRotate(M.getBearing()));
   const setup = () => {
-    if (ready || !M) return; ready = true; M.addImage("peak", Base.peakIcon(), { pixelRatio: 2 });
+    if (ready || !M) return; ready = true; M.addImage("peak", Base.peakIcon(), { pixelRatio: 2 }); M.addImage("resort", Base.resortIcon(), { pixelRatio: 2 }); showResorts();
     setBase(navigator.onLine === false && prefs.base === "topo" ? "map" : prefs.base, true); // the topo map can't be saved for offline
     Object.keys(on).forEach((k) => setLayer(k, on[k])); set3d(is3d); drawPins();
     setTheme(dark); drawMe(); if (Gps.on()) Gps.start(); else if (prefs.gps !== false && prefs.perf !== "outdoor") Gps.allowed().then((y) => y && M && Gps.start());
     if (host.focus) focus(host.focus, true);
     else { const near = spots.filter((s) => s.p.lat > 49 && s.p.lat < 49.9 && s.p.lon < 20.5 && s.p.lon > 18.5); if (near.length) { const b = new maplibregl.LngLatBounds(); near.forEach((s) => b.extend([s.p.lon, s.p.lat])); M.fitBounds(b, { padding: room(), duration: 0, maxZoom: 10.5 }); } }
+    skiReady().then((y) => { if (y && lineId) { const f = spots.find((x) => x.p.id === lineId); lineId = null; if (f) focus(f.p, true); } });
     loadGrid(host.focus).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   };
   M.on("style.load", setup); M.on("load", setup);
   M.on("moveend", spreadPeaks);
-  M.on("click", () => host.onEmpty()); M.on("error", (e) => { if (!M.isStyleLoaded() && !ready) console.error(e.error && e.error.message); });
+  M.on("click", (e) => { if (held) { held = false; return; } const r = resortAt(e.point); if (r != null) host.onResort(r); else host.onEmpty(); });
+  hold(); M.on("error", (e) => { if (!M.isStyleLoaded() && !ready) console.error(e.error && e.error.message); });
 }
 // Names in order of importance; one that would cover a pin or an earlier name stays hidden.
 function spreadPeaks() {
@@ -209,18 +181,34 @@ function room() {
   const p = host.pad(), W = M.getContainer().clientWidth, H = M.getContainer().clientHeight, b = Math.min(p.bottom, H * 0.55);
   return { top: Math.min(100, H * 0.12), bottom: b + 44, left: Math.min(p.left, W * 0.6) + 40, right: 84 };
 }
+// ---- every ski resort: tap a name for its forecast, hold it to add the resort ----
+let resorts = [], skip = new Set(), held = false;
+export function setResorts(rows, own) { const s = [...own].join(); if (rows === resorts && s === [...skip].join()) return; resorts = rows; skip = own; showResorts(); }
+function showResorts() { const s = M && ready && M.getSource("all"); if (s) s.setData({ type: "FeatureCollection", features: resorts.flatMap((r, i) => (skip.has(i) ? [] : [{ type: "Feature", properties: { i, n: r[0], l: r[8] }, geometry: { type: "Point", coordinates: [r[5], r[4]] } }])) }); }
+function resortAt(p) { if (!on.resorts || !ready) return null; const f = M.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ["r-all"] })[0]; return f ? f.properties.i : null; }
+function hold() {
+  const c = M.getCanvasContainer(); let t = 0, at = null, id = null;
+  const stop = () => { clearTimeout(t); t = 0; if (at) c.classList.remove("holding"); at = null; };
+  c.addEventListener("pointerdown", (e) => {
+    stop(); held = false; if (!e.isPrimary || e.button || e.target.closest("button")) return; const b = c.getBoundingClientRect(), p = { x: e.clientX - b.left, y: e.clientY - b.top }; id = resortAt(p); if (id == null) return;
+    at = [e.clientX, e.clientY]; c.classList.add("holding"); t = setTimeout(() => { stop(); held = true; if (navigator.vibrate) navigator.vibrate(18); host.onHoldResort(id); }, 480);
+  });
+  c.addEventListener("pointermove", (e) => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9) stop(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((n) => c.addEventListener(n, stop));
+  c.addEventListener("contextmenu", (e) => { const b = c.getBoundingClientRect(), i = resortAt({ x: e.clientX - b.left, y: e.clientY - b.top }); if (i == null) return; e.preventDefault(); if (e.pointerType !== "touch" && !held) host.onHoldResort(i); }); // right click does the same on a computer
+}
 /** Dark or light map, following the rest of the app. */
 export function setTheme(v) {
   const turned = dark !== v; dark = v; if (!M || !ready) return; if (turned) refreshSnow(); const p = (l, k, x) => M.setPaintProperty(l, k, x);
   p("bg", "background-color", Base.LAND[v ? 1 : 0]); Base.paint(M, v);
   p("topo", "raster-brightness-max", v ? 0.56 : 1); p("topo", "raster-saturation", v ? -0.92 : -0.3); p("topo", "raster-opacity", v ? 0.72 : 0.72); p("topo", "raster-contrast", v ? 0.1 : 0);
   p("shade", "hillshade-shadow-color", v ? (base === "map" ? "#1A212B" : "#0C1118") : "#24364F"); p("shade", "hillshade-highlight-color", v ? "#8896A8" : "#fff");
-  p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111");
+  p("trail", "line-color", v ? "#E0AE76" : "#7A3E00"); p("tour", "line-color", v ? "#FF7FB0" : "#C2185B"); p("lift", "line-color", v ? "#E9EDF2" : "#111"); Base.paintSki(M, v);
 }
-/** Ground height from the terrain tile; works offline in saved areas. */
+/** Ground height from the height tile; works offline in saved areas. */
 export async function heightAt(lat, lon) {
-  const z = 12, n = 2 ** z, r = lat * Math.PI / 180, fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n, x = Math.floor(fx), y = Math.floor(fy), e = await elevGrid(z, x, y, 256);
-  return e[Math.min(255, Math.floor((fy - y) * 256)) * 256 + Math.min(255, Math.floor((fx - x) * 256))];
+  const r = lat * Math.PI / 180, X = (lon + 180) / 360, Y = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2, n = 2 ** ZMAX, [z, x, y] = await source(ZMAX, Math.floor(X * n), Math.floor(Y * n)), k = `${z}/${x}/${y}`;
+  await decoded(k); return engine({ op: "at", k, fx: X * 2 ** z - x, fy: Y * 2 ** z - y });
 }
 // ---- your position: a blue dot, a ring for how exact it is and a beam for the way you face ----
 function drawMe() {
@@ -250,8 +238,9 @@ export const baseNow = () => base;
 export const isOpen = () => !!M;
 export const bearing = () => (M ? M.getBearing() : 0);
 export const resize = () => M && M.resize();
-export function setSpots(s) { spots = s; drawPins(); }
-export function closeMap() { if (M) { M.remove(); M = null; dot = null; follow = false; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; } }
+let drawn = "";
+export function setSpots(s) { spots = s; const k = JSON.stringify([period, selected, !!dot, on.aval, s.map((x) => [x.p.id, x.p.name, x.p.kind, x.p.lat, x.p.lon, x.f && Math.round(sumFor(x.f) * 10), x.danger && [x.danger.n, x.danger.today]])]); if (k === drawn && pins.length) return; drawn = k; drawPins(); }
+export function closeMap() { if (M) { M.remove(); M = null; dot = null; follow = false; window.__map = null; pins = []; peaks = []; lineId = null; selected = null; ready = false; jobs.length = 0; drawn = ""; held = false; } }
 export function setBase(b, silent) {
   if (!silent) { prefs.base = b; host.savePrefs(); }
   base = b; if (!M || !ready) return b;
@@ -263,7 +252,8 @@ export function set3d(v) { is3d = prefs.d3 = v; host.savePrefs(); if (!M || !rea
 export const toggle3d = () => set3d(!is3d);
 export function setLayer(k, v) {
   on[k] = v; if (!M || !ready) return;
-  if (k === "lines") { ["trail", "tour", "case", "piste", "lift"].forEach((l) => M.setLayoutProperty(l, "visibility", v ? "visible" : "none")); peaks.forEach((m) => m.getElement().classList.toggle("off", !v)); }
+  if (k === "lines") { ["trail", "tour", "case", "piste", "lift", ...Base.skiIds].forEach((l) => M.setLayoutProperty(l, "visibility", v ? "visible" : "none")); peaks.forEach((m) => m.getElement().classList.toggle("off", !v)); }
+  else if (k === "resorts") M.setLayoutProperty("r-all", "visibility", v ? "visible" : "none");
   else if (k === "aval") drawPins(); else M.setLayoutProperty(k, "visibility", v ? "visible" : "none");
 }
 export function setPeriod(p) { period = p; refreshSnow(); drawPins(); }
@@ -285,11 +275,14 @@ function drawPins() {
 }
 export async function focus(p, jump) {
   selected = p ? p.id : null; if (!M || !ready) return; drawPins(); if (!p) return;
-  if (p.id !== "here") setFollow(false); const r = room(), c = p.id === "here" && Gps.me ? Gps.me : p; M.easeTo({ center: [c.lon, c.lat], zoom: Math.max(11.8, M.getZoom()), offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: jump || !C().fade ? 0 : 700 });
+  if (p.id !== "here") setFollow(false); const r = room(), c = p.id === "here" && Gps.me ? Gps.me : p, z = Math.max(11.8, M.getZoom()); prepare(c);
+  // Far away: go straight there. Gliding across half of Europe would load the whole way.
+  const q = M.project([c.lon, c.lat]), W = M.getContainer(), far = Math.hypot(q.x - W.clientWidth / 2, q.y - W.clientHeight / 2) * 2 ** (z - M.getZoom()) > 4 * Math.max(W.clientWidth, W.clientHeight);
+  M.easeTo({ center: [c.lon, c.lat], zoom: z, offset: [(r.left - r.right) / 2, (r.top - r.bottom) / 2], duration: jump || far || !C().fade ? 0 : 500 });
   loadGrid(p).then((ch) => { if (ch) refreshSnow(); host.onGrid(); });
   if (lineId === p.id) return; const o = await osmLines(p.near || p.id); if (!M || selected !== p.id) return;
   lineId = p.id; peaks.forEach((m) => m.remove()); peaks = [];
-  M.getSource("osm").setData({ type: "FeatureCollection", features: ((o && o.lines) || []).map(([k, g, c]) => ({ type: "Feature", properties: { k, g }, geometry: { type: "LineString", coordinates: c } })) });
+  M.getSource("osm").setData({ type: "FeatureCollection", features: ((o && o.lines) || []).filter(([k]) => k === "t" || !ski.at).map(([k, g, c]) => ({ type: "Feature", properties: { k, g }, geometry: { type: "LineString", coordinates: c } })) });
   ((o && o.points) || []).filter((x) => x[2]).sort((a, b) => (b[4] === "hut") - (a[4] === "hut") || b[3] - a[3]).slice(0, 60).forEach(([lon, lat, n, e, t]) => {
     const d = document.createElement("div"); d.className = "peak" + (on.lines ? "" : " off"); d.textContent = `${t === "hut" ? "⌂" : "▲"} ${n}${e ? " " + e : ""}`;
     peaks.push(new maplibregl.Marker({ element: d, anchor: "left" }).setLngLat([lon, lat]).addTo(M));

@@ -8,7 +8,7 @@
 
 <img src="docs/screenshot.jpg" width="100%" alt="Forecast panel for Hala Gąsienicowa beside a map of the Tatras shaded by new snow, with pistes, trails and peaks">
 
-<sub>Real data from 30 December 2026, on a computer. On a phone the panel becomes a sheet you drag over the map. Weather: Open-Meteo. Map: © OpenStreetMap contributors, OpenFreeMap © OpenMapTiles. Terrain: Mapzen.</sub>
+<sub>Real data from 30 December 2026, on a computer. On a phone the panel becomes a sheet you drag over the map. Weather: Open-Meteo. Map: © OpenStreetMap contributors, OpenFreeMap © OpenMapTiles. Terrain: © Mapterhorn.</sub>
 
 ## Why
 
@@ -24,6 +24,7 @@ It started as an iPhone script for one skier in Poland, so it covers Polish tour
 - **Avalanche info for every area:** the official bulletin, mountain rescue numbers and warning signs in the weather, such as which slopes the wind is loading. Where a service hasn't allowed copying, you read its bulletin and tap the level in; it stays on your map until midnight.
 - **Snow gain and snow type:** how much fell and is coming, at three heights, and an estimated picture of the layers with what is on top.
 - **Search that fills itself in:** type a ski resort, peak or town. Resorts and touring peaks are listed apart, and tapping one opens its forecast at the right height: the summit, or the top of the slopes, with the bottom and middle next to it.
+- **Every ski resort on the map:** tap a name for its forecast, hold it to add the resort to your list. Zoom in for runs, lifts and touring routes, everywhere.
 - **Works offline:** save the map with roads, water, forest and names, plus slopes and forecast, within 12 km of a place before you leave.
 - **Sun mode:** solid black on white, with bigger text and buttons. The usual look is frosted glass over the map; Outdoor mode turns the glass off to save battery.
 - **Your own places:** search for any town, resort or peak.
@@ -77,7 +78,9 @@ the app on your phone, which keeps its own copy
 | `site/js/core.js` | Places, snow rules and ratings |
 | `site/js/map.js` | The 3D map and its layers |
 | `site/js/store.js` | Saved data and offline maps |
-| `site/js/base.js` | Background map: layers and colours |
+| `site/js/base.js` | Background map, runs and lifts: layers and colours |
+| `site/js/terrain.js`, `worker.js` | Snow and slope drawing, off the main thread |
+| `scripts/ski-tiles.mjs` | Makes the ski run tiles from OpenSkiData |
 | `site/js/app.js` | Screens and the sheet |
 | `site/js/icons.js` | Line icons |
 | `scripts/fetch-data.mjs` | The job that collects the data |

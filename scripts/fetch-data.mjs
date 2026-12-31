@@ -2,7 +2,10 @@
 // Runs on GitHub every few hours: downloads the weather once and writes small files for everyone.
 // If a source fails, the previous copy (with its original time) is kept, never relabelled as new.
 import { writeFile, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { resortRows } from "./resorts.mjs";
+import { build } from "./ski-tiles.mjs";
 import { PLACES, STATIONS, norm, ymd, forecastURL, historyURL, modelsURL, gridURL, compactForecast, compactHistory, compactModels, compactModelDays, compactGrid, compactRatings, gridKeysFor, gridPoint, GRID_STEP, licensed, readForecast, setLang, dayAlerts, dayName } from "../site/js/core.js";
 
 const OUT = new URL("../site/data/", import.meta.url);
@@ -117,7 +120,12 @@ if (!resorts || !(resorts.rows || []).length || now - resorts.at > 7 * 86400000)
 });
 if (resorts) await writeFile(new URL("resorts.json", OUT), JSON.stringify(resorts));
 
-// Pistes, lifts, trails, peaks and huts from OpenStreetMap; refreshed weekly.
+// Ski runs and lifts everywhere, as small map tiles. GitHub keeps them between runs (see the cache step in update.yml), so the big download happens once a week.
+const skiDir = fileURLToPath(new URL("ski", OUT)), haveSki = () => existsSync(skiDir + "/index.json");
+if (process.env.SKI_FRESH !== "true" || !haveSki()) await step("ski runs and lifts", async () => { const r = await build(skiDir, { now, min: process.env.MOCK ? 1 : 50000 }); log("     " + JSON.stringify(r)); });
+const skiOK = haveSki();
+
+// Trails, peaks and huts from OpenStreetMap (pistes and lifts too, in case the ski tiles are missing); refreshed weekly.
 const round = (v) => Math.round(v * 1e5) / 1e5;
 function thin(g, tol = 0.00008) { // Douglas–Peucker, ~8 m
   if (g.length < 3) return g;
@@ -148,5 +156,5 @@ for (const p of PLACES) {
     fails = ok ? 0 : fails + 1;
     await sleep(6);
   }
-  if (o) await writeFile(new URL(`osm/${p.id}.json`, OUT), JSON.stringify(o));
+  if (o) await writeFile(new URL(`osm/${p.id}.json`, OUT), JSON.stringify(skiOK ? { ...o, lines: o.lines.filter((l) => l[0] === "t") } : o));
 }

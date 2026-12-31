@@ -10,13 +10,15 @@ class Q(http.server.SimpleHTTPRequestHandler):
 srv=http.server.ThreadingHTTPServer(("127.0.0.1",8123),functools.partial(Q,directory=ROOT)); threading.Thread(target=srv.serve_forever,daemon=True).start()
 off=[False]
 hits={"terrain":0,"meteo":0,"sat":0}
+DEM={}
 def terrain(route):
     if off[0]: return route.abort()
-   
-    z,x,y=map(int,re.search(r"/(\d+)/(\d+)/(\d+)\.png",route.request.url).groups()); hits["terrain"]+=1; n=2**z
-    c=(np.arange(256)+.5)/256; X=(x+c)/n; Y=(y+c)/n; lon=X*360-180; lat=np.degrees(np.arctan(np.sinh(np.pi*(1-2*Y))))
-    LO,LA=np.meshgrid(lon,lat); e=1300+500*np.sin(LO*60)*np.cos(LA*80)+300*np.sin(LO*190+LA*120)+120*np.sin(LA*500)
-    v=e+32768; a=np.dstack([v//256,v%256,(v%1)*256]).astype("uint8"); b=io.BytesIO(); Image.fromarray(a).save(b,"PNG"); route.fulfill(body=b.getvalue(),content_type="image/png",headers={"Access-Control-Allow-Origin":"*"})
+    z,x,y=map(int,re.search(r"/(\d+)/(\d+)/(\d+)\.webp",route.request.url).groups()); hits["terrain"]+=1; key=(z,x,y)
+    if key not in DEM:
+        n=2**z; c=(np.arange(512)+.5)/512; X=(x+c)/n; Y=(y+c)/n; lon=X*360-180; lat=np.degrees(np.arctan(np.sinh(np.pi*(1-2*Y))))
+        LO,LA=np.meshgrid(lon,lat); e=1300+500*np.sin(LO*60)*np.cos(LA*80)+300*np.sin(LO*190+LA*120)+120*np.sin(LA*500)
+        v=e+32768; a=np.dstack([v//256,v%256,(v%1)*256]).astype("uint8"); b=io.BytesIO(); Image.fromarray(a).save(b,"WEBP",lossless=True,quality=0,method=0); DEM[key]=b.getvalue()
+    route.fulfill(body=DEM[key],content_type="image/webp",headers={"Access-Control-Allow-Origin":"*"})
 def meteo(route):
     if off[0]: return route.abort()
    
@@ -52,5 +54,5 @@ U="http://127.0.0.1:8123/nawis/"
 
 def wire(cx):
     """Send every outside request to the stand-ins above."""
-    cx.route("**/elevation-tiles-prod/**",terrain); cx.route("**/api.open-meteo.com/**",meteo); cx.route("**/geocoding-api**",geo); cx.route(re.compile("opentopomap"),tile); cx.route("**/tiles.openfreemap.org/**",ofm)
+    cx.route("**/tiles.mapterhorn.com/**",terrain); cx.route("**/api.open-meteo.com/**",meteo); cx.route("**/geocoding-api**",geo); cx.route(re.compile("opentopomap"),tile); cx.route("**/tiles.openfreemap.org/**",ofm)
 GL=["--use-gl=swiftshader","--enable-webgl","--ignore-gpu-blocklist"]

@@ -33,12 +33,21 @@ Bez Wysokości,Poland,,Zakopane,operating,yes,no,1,,,,,1,1,europe,,,x,a7,Polygon
 Trysil,Norway,Innlandet,Trysil,operating,yes,no,70,,700,420,1100,31,20,europe,,,x,a9,Polygon,61.3,12.2,s
 Røldal Skisenter,Norway,Vestland,Røldal,operating,yes,no,20,,500,800,1300,8,6,europe,,,x,b1,Polygon,59.83,6.77,s
 `;
+// Runs and lifts in OpenSkiData's format around a few places.
+export function ski(runs) {
+  const at = [[49.232, 19.9817], [49.2436, 20.0062], [45.2979, 6.58], [46.5386, 10.1357], [49.688, 19.0006]], out = [];
+  at.forEach(([la, lo], a) => { for (let i = 0; i < 40; i++) { const c = Array.from({ length: 30 }, (_, k) => [lo + (i - 20) * 0.004 + k * 0.0012, la + (i % 7 - 3) * 0.006 + 0.0011 * Math.sin(k / 3 + i), 1000 + k]);
+    if (runs) out.push({ type: "Feature", properties: { type: "run", uses: i % 9 === 8 ? ["skitour"] : i % 13 === 12 ? ["nordic"] : ["downhill"], id: `r${a}-${i}`, name: i % 3 ? null : `Trasa ${i}`, status: i === 5 ? "abandoned" : "operating", difficulty: ["novice", "easy", "intermediate", "advanced", null][i % 5], difficultyConvention: "europe" }, geometry: i === 7 ? { type: "Polygon", coordinates: [c.concat([c[0]])] } : { type: "LineString", coordinates: c } });
+    else if (i % 4 === 0) out.push({ type: "Feature", properties: { type: "lift", liftType: "chair_lift", id: `l${a}-${i}`, status: "operating", name: `Wyciąg ${i}` }, geometry: { type: "LineString", coordinates: [c[0], c[29]] } }); } });
+  return '{"type": "FeatureCollection", "features":[\n' + out.map((f) => JSON.stringify(f)).join("\n,\n") + "\n]}\n";
+}
 if (process.env.MOCK) {
   globalThis.ntfy = [];
   globalThis.fetch = async (u, o = {}) => { u = String(u); const ok = (j) => new Response(JSON.stringify(j), { status: 200 });
     if (process.env.LIMIT && u.includes("open-meteo")) return new Response('{"reason":"Daily API request limit exceeded. Please try again tomorrow.","error":true}', { status: 429 });
     if (u.includes("open-meteo")) return ok(meteo(u));
     if (u.includes("ski_areas.csv")) return new Response(SKI);
+    if (/(runs|lifts)\.geojson$/.test(u)) return new Response(ski(u.includes("runs")));
     if (u.startsWith("https://ntfy")) { console.log("NTFY", o.body); return ok({}); }
     if (u.includes("site.test")) { const fs = await import("node:fs"); const f = new URL("../site/data/" + u.split("/data/")[1].split("?")[0], import.meta.url); return fs.existsSync(f) ? new Response(fs.readFileSync(f)) : new Response("x", { status: 404 }); }
     const j = other(u, o.body); return j ? ok(j) : new Response("{}", { status: 404 }); };

@@ -2,9 +2,11 @@
 // The plain background map: OpenStreetMap data from OpenFreeMap, drawn in our own quiet colours.
 // Saved areas carry their tiles and lettering with them, so this map also works with no signal.
 import { T } from "./core.js";
-import { baseTile, glyphs } from "./store.js";
+import { baseTile, glyphs, skiTile } from "./store.js";
 
-export const protocols = { vt: async (q, ac) => ({ data: await baseTile(q.url.slice(5), ac && ac.signal) }), gl: async (q) => ({ data: await glyphs(q.url.slice(5)) }) };
+export const protocols = { vt: async (q, ac) => ({ data: await baseTile(q.url.slice(5), ac && ac.signal) }), gl: async (q) => ({ data: await glyphs(q.url.slice(5)) }), ski: async (q, ac) => ({ data: await skiTile(q.url.slice(6), ac && ac.signal) }) };
+/** Ski runs and lifts everywhere, from OpenSkiMap's open data (scripts/ski-tiles.mjs). */
+export const skiSource = { type: "vector", tiles: ["ski://{z}/{x}/{y}"], minzoom: 10, maxzoom: 10 };
 export const source = { type: "vector", tiles: ["vt://{z}/{x}/{y}"], minzoom: 0, maxzoom: 14 };
 export const GLYPHS = "gl://{fontstack}/{range}.pbf";
 
@@ -46,12 +48,33 @@ export const names = [
   text("b-lake", "water_name", ["==", ["geometry-type"], "Point"], 12, I, { minzoom: 11 }),
   text("b-peak", "mountain_peak", ["has", "name"], 12, B, { minzoom: 11 }, { "icon-image": "peak", "icon-anchor": "bottom", "text-anchor": "top", "text-offset": [0, 0.15], "symbol-sort-key": ["-", 0, ["coalesce", ["get", "ele"], 0]] }),
   text("b-village", "place", cls("village", "suburb"), by(10, 11, 14, 14), R, { minzoom: 10.5 }),
+  { id: "r-all", type: "symbol", source: "all", minzoom: 5, layout: { "icon-image": "resort", "icon-size": by(5, 0.6, 10, 1), "icon-padding": 3, "text-field": ["get", "n"], "text-font": B, "text-size": by(5, 10.5, 12, 13), "text-anchor": "top", "text-offset": [0, 0.85], "text-max-width": 9, "text-optional": true, "text-padding": 4, "symbol-sort-key": ["-", 0, ["get", "l"]] }, paint: { "text-halo-width": 1.4 } },
   text("b-town", "place", cls("town"), by(8, 11.5, 14, 17), R, { minzoom: 7.5 }),
   text("b-city", "place", cls("city"), by(5, 12, 11, 20), B, { maxzoom: 14 }, { "symbol-sort-key": ["coalesce", ["get", "rank"], 20] }),
   text("b-country", "place", cls("country"), by(4, 12, 7, 17), B, { maxzoom: 7 }),
   ...[["b-keep", 3], ["b-pins", 18]].map(([id, p]) => ({ id, type: "symbol", source: "keep", filter: ["==", ["get", "p"], p], layout: { "text-field": ["get", "t"], "text-font": B, "text-size": 13, "text-anchor": ["get", "a"], "text-offset": ["get", "o"], "text-max-width": 40, "text-padding": p, "text-allow-overlap": true }, paint: { "text-opacity": 0 } })),
 ];
-export const ids = [...ground, ...lines, ...names].map((l) => l.id);
+export const ids = [...ground, ...lines, ...names].map((l) => l.id).filter((i) => i !== "r-all");
+// Runs, touring routes, cross-country and lifts. k: kind, c: colour of the run, n: name.
+const w = (a, b, c) => by(10, a, 13, b, 17, c), sk = (id, k, paint, extra) => ({ id, type: "line", source: "ski", "source-layer": "ski", minzoom: 10, filter: ["==", ["get", "k"], k], layout: { "line-cap": "round", "line-join": "round" }, paint, ...extra });
+const along = (id, k, zoom) => ({ id, type: "symbol", source: "ski", "source-layer": "ski", minzoom: zoom, filter: ["all", ["==", ["get", "k"], k], ["has", "n"]], layout: { "symbol-placement": "line", "symbol-spacing": 260, "text-field": ["get", "n"], "text-font": B, "text-size": 11.5, "text-padding": 3 }, paint: { "text-halo-width": 1.5 } });
+export const skiLines = [
+  sk("s-cross", "n", { "line-width": w(0.5, 1.4, 3), "line-dasharray": [2, 1.6] }, { minzoom: 11, layout: {} }),
+  sk("s-case", "d", { "line-width": w(1.6, 4.6, 11), "line-opacity": 0.55 }),
+  sk("s-run", "d", { "line-width": w(0.9, 2.7, 7) }),
+  sk("s-tour", "s", { "line-width": w(0.8, 2.3, 5), "line-dasharray": [3, 1.5] }, { layout: {} }),
+  sk("s-lift", "l", { "line-width": w(0.6, 1.7, 3) }),
+  along("s-name", "d", 13.5), along("s-liftname", "l", 13.5),
+];
+export const skiIds = skiLines.map((l) => l.id);
+/** Runs in their usual colours; black turns light on the dark map so it can still be seen. */
+export function paintSki(M, dark) {
+  const run = ["match", ["get", "c"], "g", dark ? "#3CC46B" : "#1E9E4A", "b", dark ? "#4C9BFF" : "#1565D8", "r", dark ? "#FF5A52" : "#D32F2F", "k", dark ? "#0B0D10" : "#111111", "o", "#F08A00", dark ? "#AAB3BF" : "#6B7280"], halo = dark ? "rgba(20,25,32,.92)" : "rgba(255,255,255,.94)";
+  M.setPaintProperty("s-run", "line-color", run); M.setPaintProperty("s-case", "line-color", dark ? ["match", ["get", "c"], "k", "#F2F4F7", "#FFFFFF"] : "#FFFFFF"); M.setPaintProperty("s-case", "line-opacity", dark ? ["match", ["get", "c"], "k", 0.95, 0.35] : 0.6);
+  M.setPaintProperty("s-tour", "line-color", dark ? "#FF7FB0" : "#C2185B"); M.setPaintProperty("s-cross", "line-color", dark ? "#5FD3C4" : "#0B8577"); M.setPaintProperty("s-lift", "line-color", dark ? "#E9EDF2" : "#111111");
+  M.setPaintProperty("s-name", "text-color", ["match", ["get", "c"], "k", dark ? "#FFFFFF" : "#111111", run]); M.setPaintProperty("s-liftname", "text-color", dark ? "#E9EDF2" : "#222222"); M.setPaintProperty("r-all", "text-color", dark ? "#9CCBFF" : "#0B4FA8");
+  ["s-name", "s-liftname", "r-all"].forEach((l) => M.setPaintProperty(l, "text-halo-color", halo));
+}
 
 // [light, dark]
 const FILL = { "b-home": ["#EDEAE4", "#454C57"], "b-grass": ["#E4EED6", "#38463F"], "b-park": ["#DDEBCD", "#36473E"], "b-wood": ["#CFE3BD", "#30453A"], "b-rock": ["#E6E3DC", "#434852"], "b-ice": ["#EEF6FB", "#44515E"], "b-water": ["#8FCBEE", "#1D5F94"], "b-house": ["#E0DCD4", "#434952"] };
@@ -68,6 +91,13 @@ export function paint(M, dark) {
 export function without(M, taken) {
   const free = ["all", ["!", ["in", ["get", "name"], ["literal", taken]]], ["!", ["in", ["coalesce", ["get", "name:pl"], ""], ["literal", taken]]]];
   names.filter((l) => TEXT[l.id] && (l["source-layer"] === "place" || l.id === "b-peak")).forEach((l) => M.setFilter(l.id, ["all", l.filter, free]));
+}
+/** A small blue disc with a gondola, for resorts that aren't on your list. */
+export function resortIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 40; const x = c.getContext("2d");
+  x.beginPath(); x.arc(20, 20, 17, 0, 7); x.fillStyle = "#0A6CF0"; x.fill(); x.lineWidth = 3; x.strokeStyle = "#fff"; x.stroke();
+  x.lineWidth = 2.4; x.lineCap = "round"; x.beginPath(); x.moveTo(11, 14); x.lineTo(29, 10.5); x.moveTo(20, 12.500); x.lineTo(20, 17); x.stroke(); x.fillStyle = "#fff"; x.beginPath(); x.roundRect ? x.roundRect(12.500, 17, 15, 11, 3) : x.rect(12.500, 17, 15, 11); x.fill();
+  return x.getImageData(0, 0, 40, 40);
 }
 /** A small mountain sign, drawn here so there's no icon file to load. */
 export function peakIcon() {

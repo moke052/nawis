@@ -19,8 +19,15 @@ jobs:
         with: { node-version: 22 }
       - id: pages
         uses: actions/configure-pages@v6
+      # Ski runs and lifts change slowly and are a big download, so they are made once a week and kept here in between.
+      - id: week
+        run: echo "n=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: ski
+        uses: actions/cache@v6
+        with: { path: site/data/ski, key: "ski-v1-${{ steps.week.outputs.n }}", restore-keys: ski-v1- }
       - run: node scripts/fetch-data.mjs
         env:
+          SKI_FRESH: ${{ steps.ski.outputs.cache-hit }}
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       # A new app version gets a new cache name, so phones update all files together.

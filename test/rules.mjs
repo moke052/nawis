@@ -34,4 +34,11 @@ assert.deepEqual(find("szczyrk"), ["Szczyrk Mountain Resort"]); assert.deepEqual
 assert.deepEqual(K.readForecast(K.compactForecast(feed({}), 1207), Date.now(), Date.now(), 591).heights.map((x) => x.h), [590, 900, 1210]);
 // The forecast on screen counts when we say whether forecasts agree.
 assert.equal(K.agreement({ a: 29, b: 35, c: 42 }).level, "good"); const ag = K.agreement({ a: 29, b: 35, c: 42 }, 56); assert.equal(ag.level, "fair"); assert.equal(ag.hi, 56); assert.equal(K.agreement({ a: 29, b: 30 }, 90).level, "poor"); assert.equal(K.agreement({}, 5), null);
+// Ski tiles: colours, which features count, clipping and thinning.
+const { colour, tags, simplify, clip, add } = await import("../scripts/ski-tiles.mjs");
+assert.equal(colour({ difficulty: "easy", difficultyConvention: "europe" }), "b"); assert.equal(colour({ difficulty: "easy", difficultyConvention: "north_america" }), "g"); assert.equal(colour({}), "x");
+assert.equal(tags({ properties: { type: "run", uses: ["downhill"], status: "abandoned" } }), null); assert.equal(tags({ properties: { type: "run", uses: ["sled"] } }), null); assert.equal(tags({ properties: { type: "run", uses: ["skitour", "nordic"] } }).k, "s");
+assert.deepEqual(simplify([[0, 0], [5, 0.1], [10, 0]]), [[0, 0], [10, 0]]); assert.equal(simplify([[0, 0], [5, 9], [10, 0]]).length, 3);
+assert.deepEqual(clip([[-10, 5], [20, 5]], 0, 0, 10, 10), [[[0, 5], [10, 5]]]); assert.equal(clip([[5, 5], [15, 5], [5, 6]], 0, 0, 10, 10).length, 2); assert.equal(clip([[-5, -5], [-1, 20]], 0, 0, 10, 10).length, 0);
+const tl = new Map(); add(tl, { properties: { type: "run", uses: ["downhill"], name: "A" }, geometry: { type: "LineString", coordinates: [[6.3, 45.3], [7.1, 45.3]] } }); assert.ok(tl.size >= 3, "a long run lands in every tile it crosses");
 console.log("rules: all passed");
